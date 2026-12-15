@@ -359,12 +359,27 @@ function Advances({ id }: { id: string }) {
   );
 }
 
+type EmpEdit = {
+  name: string;
+  designation: string;
+  salary: string;
+  managerId: string;
+  businessId: string;
+  isManager: boolean;
+  isAdmin: boolean;
+  aadhaar: string;
+  requiresSales: boolean;
+  start: string;
+  end: string;
+};
+
 export function EmployeeAdmin({ id }: { id: string }) {
   const me = useMe();
   const emp = useLoad(() => get<{ employee: Employee }>(`/api/employees/${id}`), [id]);
   const pay = useLoad(() => get<{ pay: Pay }>(`/api/employees/${id}/pay`), [id]);
   const team = useLoad(() => get<{ employees: Employee[] }>("/api/employees"), []);
-  const [edit, setEdit] = useState<{ name: string; designation: string; salary: string; managerId: string; aadhaar: string; requiresSales: boolean; start: string; end: string } | null>(null);
+  const units = useUnits();
+  const [edit, setEdit] = useState<EmpEdit | null>(null);
   const [bank, setBank] = useState<{ holder: string; number: string; ifsc: string } | null>(null);
   const [reason, setReason] = useState("");
   const [tempPin, setTempPin] = useState("");
@@ -378,9 +393,25 @@ export function EmployeeAdmin({ id }: { id: string }) {
       <Async state={emp}>
         {({ employee: e }) => {
           const p = pay.data?.pay;
-          const f = edit ?? { name: e.name, designation: e.designation, salary: p ? String(p.committedPaise / 100) : "", managerId: e.managerId ?? "", aadhaar: p?.aadhaarLast4 ?? "", requiresSales: e.requiresSalesEntry, start: e.shift.start, end: e.shift.end };
+          const f =
+            edit ??
+            ({
+              name: e.name,
+              designation: e.designation,
+              salary: p ? String(p.committedPaise / 100) : "",
+              managerId: e.managerId ?? "",
+              businessId: e.businessId,
+              isManager: e.roles.includes("manager"),
+              isAdmin: e.roles.includes("admin"),
+              aadhaar: p?.aadhaarLast4 ?? "",
+              requiresSales: e.requiresSalesEntry,
+              start: e.shift.start,
+              end: e.shift.end,
+            } satisfies EmpEdit);
           const b = bank ?? { holder: p?.bank?.accountHolder ?? "", number: p?.bank?.accountNumber ?? "", ifsc: p?.bank?.ifsc ?? "" };
-          const managers = (team.data?.employees ?? []).filter((m) => m.businessId === e.businessId && m.roles.some((r) => r === "manager" || r === "admin") && m.employeeId !== e.employeeId);
+          const managers = (team.data?.employees ?? []).filter(
+            (m) => m.businessId === f.businessId && m.roles.some((r) => r === "manager" || r === "admin") && m.employeeId !== e.employeeId,
+          );
           return (
             <>
               <Card>
@@ -391,6 +422,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
                       {e.employeeId} · {e.businessId} · {e.mobile}
                     </div>
                     <div className="text-sm text-slate-600">Joined {prettyDate(e.joiningDate)}{e.exitDate ? ` · Exit ${prettyDate(e.exitDate)}` : ""}</div>
+                    <div className="mt-1 text-xs text-slate-500">Roles: {e.roles.join(", ")}</div>
                   </div>
                   <Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge>
                 </div>
@@ -416,7 +448,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
                   )}
                   {e.status !== "exited" && (
                     <Btn kind="danger" onClick={() => setExit(true)} className="!px-3 !py-2">
-                      Record exit
+                      {e.status === "pending" ? "Delete / remove" : "Remove / record exit"}
                     </Btn>
                   )}
                 </div>
@@ -425,13 +457,42 @@ export function EmployeeAdmin({ id }: { id: string }) {
               <ErrorBox message={error} />
 
               <Card>
-                <h2 className="mb-2 font-semibold">Details</h2>
+                <h2 className="mb-2 font-semibold">Edit details</h2>
+                <p className="mb-2 text-xs text-slate-500">Change company, role, name, salary and more. A reason is required for every save.</p>
                 <div className="space-y-3">
                   <Field label="Name">
                     <Input value={f.name} onChange={(ev) => setEdit({ ...f, name: ev.target.value })} />
                   </Field>
                   <Field label="Designation">
                     <Input value={f.designation} onChange={(ev) => setEdit({ ...f, designation: ev.target.value })} />
+                  </Field>
+                  <Field label="Company / business unit">
+                    <Select
+                      value={f.businessId}
+                      onChange={(ev) => setEdit({ ...f, businessId: ev.target.value, managerId: "" })}
+                    >
+                      {(units.data?.units ?? []).map((u) => (
+                        <option key={u.code} value={u.code}>
+                          {u.name} ({u.code})
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Role">
+                    <div className="flex flex-wrap gap-3 text-sm">
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" checked disabled /> Staff
+                      </label>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" checked={f.isManager} onChange={(ev) => setEdit({ ...f, isManager: ev.target.checked })} /> Manager
+                      </label>
+                      {isSuper(me) && (
+                        <label className="flex items-center gap-2">
+                          <input type="checkbox" checked={f.isAdmin} onChange={(ev) => setEdit({ ...f, isAdmin: ev.target.checked })} /> Admin
+                        </label>
+                      )}
+                    </div>
+                    {!isSuper(me) && <p className="mt-1 text-xs text-slate-500">Only Super Admin can grant Admin.</p>}
                   </Field>
                   <Field label="Reports to">
                     <Select value={f.managerId} onChange={(ev) => setEdit({ ...f, managerId: ev.target.value })}>
@@ -465,13 +526,16 @@ export function EmployeeAdmin({ id }: { id: string }) {
                     <Textarea value={reason} onChange={(ev) => setReason(ev.target.value)} />
                   </Field>
                   <Btn
-                    disabled={busy || !reason.trim() || (!edit && !bank)}
+                    disabled={busy || !reason.trim()}
                     onClick={() =>
                       void run(async () => {
+                        const roles: Role[] = ["staff", ...(f.isManager ? (["manager"] as Role[]) : []), ...(f.isAdmin ? (["admin"] as Role[]) : [])];
                         await patch(`/api/employees/${id}`, {
                           name: f.name,
                           designation: f.designation,
+                          businessId: f.businessId,
                           managerId: f.managerId || null,
+                          roles,
                           shift: { start: f.start, end: f.end },
                           committedSalaryRupees: Number(f.salary || 0),
                           requiresSalesEntry: f.requiresSales,
@@ -599,8 +663,12 @@ function ExitModal({ employee, onClose, onDone }: { employee: Employee; onClose:
   const [reason, setReason] = useState("");
   const { busy, error, run } = useAction();
   return (
-    <Modal title={`Record exit: ${employee.name}`} onClose={onClose}>
-      <Notice tone="warn">After the exit date this person can no longer log in. Salary is prorated automatically.</Notice>
+    <Modal title={`${employee.status === "pending" ? "Delete / remove" : "Remove / record exit"}: ${employee.name}`} onClose={onClose}>
+      <Notice tone="warn">
+        {employee.status === "pending"
+          ? "This removes the person from active use (exit). Their employee ID is never reused."
+          : "After the exit date this person can no longer log in. Salary is prorated automatically."}
+      </Notice>
       <Field label="Last working day">
         <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
       </Field>

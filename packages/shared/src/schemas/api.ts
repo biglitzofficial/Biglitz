@@ -69,6 +69,8 @@ export const updateEmployeeInput = z.object({
   name: z.string().min(1).optional(),
   designation: z.string().optional(),
   managerId: z.string().nullable().optional(),
+  /** Move the person to another business unit (employee ID stays the same). */
+  businessId: businessCodeSchema.optional(),
   roles: z.array(roleSchema).min(1).optional(),
   shift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }).optional(),
   committedSalaryRupees: rupees.optional(),

@@ -182,7 +182,15 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
     const { reason, committedSalaryRupees, bank, aadhaarLast4, ...rest } = updateEmployeeInput.parse(req.body);
     if (rest.roles?.includes("superAdmin")) throw forbidden("Cannot assign Super Admin.");
     if (rest.roles?.includes("admin") || rest.adminBusinessIds || rest.canApprovePayrollFor) requireSuperAdmin(a);
-    if (rest.managerId !== undefined) await assertValidManager(ctx, rest.managerId, target.businessId);
+    if (rest.businessId && rest.businessId !== target.businessId) {
+      requireAdminOf(a, rest.businessId);
+      const unitSnap = await ctx.db.collection("businessUnits").doc(rest.businessId).get();
+      if (!unitSnap.exists) throw badRequest("BAD_UNIT", "That business unit does not exist.");
+      // Moving units: clear manager unless a new one is provided for the destination unit.
+      if (rest.managerId === undefined) rest.managerId = null;
+    }
+    const unitForManager = rest.businessId ?? target.businessId;
+    if (rest.managerId !== undefined) await assertValidManager(ctx, rest.managerId, unitForManager);
     const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
     const payRef = ctx.db.collection("employeePay").doc(target.employeeId);
     const empRef = ctx.db.collection("employees").doc(target.employeeId);
@@ -199,6 +207,16 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
       await audit(ctx, { actorId: a.id, action: "employee.update", entity: "employees", entityId: target.employeeId, before: { ...target, ...beforePay }, after: { ...target, ...defined, ...afterPay }, reason }, tx);
       return { ...target, ...defined } as EmployeeDoc;
     });
+    // If unit changed, drop them from old lead pools.
+    if (rest.businessId && rest.businessId !== target.businessId) {
+      const pools = await ctx.db.collection("leadPools").where("businessId", "==", target.businessId).get();
+      const batch = ctx.db.batch();
+      for (const p of pools.docs) {
+        const order = ((p.data() as { staffOrder?: string[] }).staffOrder ?? []).filter((id) => id !== target.employeeId);
+        batch.update(p.ref, { staffOrder: order });
+      }
+      await batch.commit();
+    }
     return { employee: updated };
   });
 
