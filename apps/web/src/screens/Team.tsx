@@ -505,11 +505,18 @@ function SalesCorrection({ employee, unit, onClose, onSaved }: { employee: Emplo
   const [date, setDate] = useState(todayIST());
   const cats = unit.salesCategories.filter((c) => c.active);
   const [vals, setVals] = useState<Record<string, string>>({});
+  const [qtys, setQtys] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
   const { busy, error, run } = useAction();
   const save = () =>
     run(async () => {
-      await post("/api/sales/correct", { employeeId: employee.employeeId, dateIST: date, values: Object.fromEntries(cats.map((c) => [c.id, Number(vals[c.id] || 0)])), reason });
+      await post("/api/sales/correct", {
+        employeeId: employee.employeeId,
+        dateIST: date,
+        values: Object.fromEntries(cats.map((c) => [c.id, Number(vals[c.id] || 0)])),
+        quantities: Object.fromEntries(cats.filter((c) => c.type === "amount").map((c) => [c.id, Number(qtys[c.id] || 0)])),
+        reason,
+      });
       onSaved();
       onClose();
     });
@@ -518,11 +525,25 @@ function SalesCorrection({ employee, unit, onClose, onSaved }: { employee: Emplo
       <Field label="Date">
         <Input type="date" max={todayIST()} value={date} onChange={(e) => setDate(e.target.value)} />
       </Field>
-      {cats.map((c) => (
-        <Field key={c.id} label={c.type === "amount" ? `${c.name} (₹)` : `${c.name} (count)`}>
-          <Input inputMode="numeric" value={vals[c.id] ?? ""} onChange={(e) => setVals({ ...vals, [c.id]: e.target.value.replace(/\D/g, "") })} />
-        </Field>
-      ))}
+      {cats.map((c) =>
+        c.type === "amount" ? (
+          <div key={c.id} className="space-y-2 rounded-lg border border-slate-200 p-3">
+            <div className="text-sm font-medium">{c.name}</div>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Quantity">
+                <Input inputMode="numeric" value={qtys[c.id] ?? ""} onChange={(e) => setQtys({ ...qtys, [c.id]: e.target.value.replace(/\D/g, "") })} />
+              </Field>
+              <Field label="Amount (₹)">
+                <Input inputMode="numeric" value={vals[c.id] ?? ""} onChange={(e) => setVals({ ...vals, [c.id]: e.target.value.replace(/\D/g, "") })} />
+              </Field>
+            </div>
+          </div>
+        ) : (
+          <Field key={c.id} label={`${c.name} (count)`}>
+            <Input inputMode="numeric" value={vals[c.id] ?? ""} onChange={(e) => setVals({ ...vals, [c.id]: e.target.value.replace(/\D/g, "") })} />
+          </Field>
+        ),
+      )}
       <Field label="Reason (required)">
         <Textarea value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>

@@ -127,12 +127,15 @@ export const attendanceCorrectionInput = z.object({
 export const salesEntryInput = z.object({
   /** categoryId -> whole rupees (amount type) or integer count. */
   values: z.record(z.string(), z.number().int().min(0)).default({}),
+  /** Units sold per amount-type category. Count-type categories use `values` only. */
+  quantities: z.record(z.string(), z.number().int().min(0)).default({}),
   noSales: z.boolean().default(false),
 });
 export const salesCorrectionInput = z.object({
   employeeId: z.string(),
   dateIST: dateStr,
   values: z.record(z.string(), z.number().int().min(0)),
+  quantities: z.record(z.string(), z.number().int().min(0)).default({}),
   reason: z.string().min(1, "A reason is required"),
 });
 

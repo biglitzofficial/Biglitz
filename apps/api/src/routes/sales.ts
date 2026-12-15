@@ -31,6 +31,19 @@ function toStored(unit: BusinessUnit, input: { values: Record<string, number>; n
   return out;
 }
 
+/** Units sold for amount-type categories only. */
+function toQuantities(unit: BusinessUnit, input: { quantities?: Record<string, number>; noSales: boolean }): Record<string, number> {
+  const amountCats = unit.salesCategories.filter((c) => c.active && c.type === "amount");
+  const out: Record<string, number> = {};
+  if (input.noSales) {
+    for (const c of amountCats) out[c.id] = 0;
+    return out;
+  }
+  const q = input.quantities ?? {};
+  for (const c of amountCats) out[c.id] = q[c.id] ?? 0;
+  return out;
+}
+
 export function registerSalesRoutes(app: FastifyInstance, ctx: AppContext): void {
   const pre = { preHandler: guard(ctx) };
 
@@ -54,6 +67,7 @@ export function registerSalesRoutes(app: FastifyInstance, ctx: AppContext): void
     const unit = await getUnit(ctx, a.emp.businessId);
     if (!unit.salesCategories.some((c) => c.active)) throw badRequest("NO_CATEGORIES", "This business unit has no sales categories.");
     const values = toStored(unit, input);
+    const quantities = toQuantities(unit, input);
     const ref = ctx.db.collection("dailySales").doc(salesId(a.id, today));
     const doc = await ctx.db.runTransaction(async (tx) => {
       await assertMonthUnlocked(ctx, a.emp.businessId, today, tx);
@@ -63,6 +77,7 @@ export function registerSalesRoutes(app: FastifyInstance, ctx: AppContext): void
         businessId: a.emp.businessId,
         dateIST: today,
         values,
+        quantities,
         amountTotalPaise: amountTotal(unit, values),
         noSales: input.noSales,
         submittedAt: Timestamp.fromDate(ctx.clock()),
@@ -83,6 +98,7 @@ export function registerSalesRoutes(app: FastifyInstance, ctx: AppContext): void
     if (input.dateIST > dateIST(ctx.clock())) throw badRequest("FUTURE_DATE", "You cannot correct a future date.");
     const unit = await getUnit(ctx, target.businessId);
     const values = toStored(unit, { values: input.values, noSales: false });
+    const quantities = toQuantities(unit, { quantities: input.quantities, noSales: false });
     const ref = ctx.db.collection("dailySales").doc(salesId(target.employeeId, input.dateIST));
     const next = await ctx.db.runTransaction(async (tx) => {
       await assertMonthUnlocked(ctx, target.businessId, input.dateIST, tx);
@@ -93,6 +109,7 @@ export function registerSalesRoutes(app: FastifyInstance, ctx: AppContext): void
         businessId: target.businessId,
         dateIST: input.dateIST,
         values,
+        quantities,
         amountTotalPaise: amountTotal(unit, values),
         noSales: false,
         submittedAt: before?.submittedAt ?? Timestamp.fromDate(ctx.clock()),

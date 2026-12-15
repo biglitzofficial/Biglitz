@@ -90,6 +90,8 @@ export interface DailySalesDoc {
   dateIST: string;
   /** categoryId -> paise (amount) or count. */
   values: Record<string, number>;
+  /** Units sold for amount-type categories (categoryId -> count). Optional on older docs. */
+  quantities?: Record<string, number>;
   amountTotalPaise: number;
   noSales: boolean;
   submittedAt: Timestamp;
