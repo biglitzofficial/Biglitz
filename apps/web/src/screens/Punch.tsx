@@ -18,6 +18,8 @@ export function Punch({ kind }: { kind: "in" | "out" }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [gps, setGps] = useState<Gps | null>(null);
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const [armed, setArmed] = useState(!ios);
   const [cameraReady, setCameraReady] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,10 +45,10 @@ export function Punch({ kind }: { kind: "in" | "out" }) {
   };
 
   useEffect(() => {
-    if (salesPending || sales.loading) return;
+    if (!armed || salesPending || sales.loading) return;
     void prepare();
     return () => stopCamera(streamRef.current);
-  }, [salesPending, sales.loading]);
+  }, [armed, salesPending, sales.loading]);
 
   const submit = async () => {
     const video = videoRef.current;
@@ -108,8 +110,15 @@ export function Punch({ kind }: { kind: "in" | "out" }) {
       )}
       {!salesPending && !sales.loading && (
         <>
-          <div className="overflow-hidden rounded-2xl bg-black">
-            <video ref={videoRef} playsInline muted className="aspect-[3/4] w-full -scale-x-100 object-cover" />
+          <div className="relative overflow-hidden rounded-2xl bg-black">
+            <video ref={videoRef} autoPlay muted playsInline className="aspect-[3/4] w-full -scale-x-100 object-cover" />
+            {!armed && (
+              <div className="absolute inset-0 flex items-center justify-center p-6">
+                <Btn onClick={() => setArmed(true)} className="w-full">
+                  Allow camera and location
+                </Btn>
+              </div>
+            )}
           </div>
           <p className="text-sm text-slate-600">
             {gps ? `Location found (±${Math.round(gps.accuracy)} m).` : problem ? "" : "Getting your location…"}

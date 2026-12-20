@@ -8,6 +8,7 @@ export * from "./calc/salary.js";
 export * from "./calc/incentive.js";
 export * from "./calc/discipline.js";
 export * from "./calc/roundRobin.js";
+export * from "./calc/scoreboard.js";
 export * from "./calc/earnings.js";
 export * from "./schemas/businessUnit.js";
 export * from "./schemas/api.js";

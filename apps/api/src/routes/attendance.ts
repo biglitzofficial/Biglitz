@@ -25,13 +25,25 @@ import { guard } from "./guard.js";
 
 const GPS_ACCURACY_LIMIT_M = 100;
 
+/** Punch is allowed at the home unit, or at any extra unit this person manages. */
+async function checkPunchGps(ctx: AppContext, emp: { businessId: string; managerBusinessIds?: string[] }, position: { lat: number; lng: number; accuracy: number }) {
+  const home = await getUnit(ctx, emp.businessId);
+  const first = checkGps(position, home.location, GPS_ACCURACY_LIMIT_M);
+  if (first.ok || first.code === "GPS_ACCURACY") return first;
+  for (const code of emp.managerBusinessIds ?? []) {
+    if (code === emp.businessId) continue;
+    const snap = await ctx.db.collection("businessUnits").doc(code).get();
+    if (!snap.exists) continue;
+    const unit = snap.data() as BusinessUnit;
+    const gps = checkGps(position, unit.location, GPS_ACCURACY_LIMIT_M);
+    if (gps.ok) return gps;
+  }
+  return first;
+}
+
 async function checkSelfie(ctx: AppContext, actor: Actor, path: string): Promise<void> {
   if (!path.startsWith(`selfies/${actor.id}/`)) throw badRequest("BAD_SELFIE", "Invalid selfie. Please retake it.");
   if (!(await ctx.files.exists(path))) throw badRequest("SELFIE_MISSING", "The selfie did not upload. Please retake it and retry.");
-}
-
-function unitLocation(unit: BusinessUnit) {
-  return unit.location;
 }
 
 export async function buildEarned(ctx: AppContext, emp: EmployeeDoc, today: string, halfDay: boolean) {
@@ -75,8 +87,7 @@ export function registerAttendanceRoutes(app: FastifyInstance, ctx: AppContext):
     const input = punchInput.parse(req.body);
     const now = ctx.clock();
     const today = dateIST(now);
-    const unit = await getUnit(ctx, a.emp.businessId);
-    const gps = checkGps(input.gps, unitLocation(unit), GPS_ACCURACY_LIMIT_M);
+    const gps = await checkPunchGps(ctx, a.emp, input.gps);
     if (!gps.ok) throw badRequest(gps.code, gps.message);
     await checkSelfie(ctx, a, input.selfiePath);
 
@@ -118,7 +129,7 @@ export function registerAttendanceRoutes(app: FastifyInstance, ctx: AppContext):
     if (!pre0.exists || !(pre0.data() as AttendanceDoc).punchInAt) throw badRequest("NOT_PUNCHED_IN", "You have not punched in today.");
     if ((pre0.data() as AttendanceDoc).punchOutAt) throw conflict("ALREADY_PUNCHED_OUT", "You have already punched out today.");
 
-    const gps = checkGps(input.gps, unitLocation(unit), GPS_ACCURACY_LIMIT_M);
+    const gps = await checkPunchGps(ctx, a.emp, input.gps);
     if (!gps.ok) throw badRequest(gps.code, gps.message);
     await checkSelfie(ctx, a, input.selfiePath);
 

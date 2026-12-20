@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
-import { businessUnitSchema, createUnitInput, updateUnitInput, type BusinessUnit } from "@biglitz/shared";
+import { businessUnitSchema, createUnitInput, salesStyleOf, updateUnitInput, type BusinessUnit } from "@biglitz/shared";
 import type { AppContext } from "../context.js";
-import { adminUnits, isAdminOf, isSuperAdmin, requireSuperAdmin } from "../access.js";
+import { adminUnits, isAdminOf, isSuperAdmin, managesUnit, requireSuperAdmin } from "../access.js";
 import { audit } from "../audit.js";
 import { conflict, forbidden, notFound } from "../http.js";
 import { guard } from "./guard.js";
@@ -21,14 +21,14 @@ export function registerUnitRoutes(app: FastifyInstance, ctx: AppContext): void 
     const snaps = await ctx.db.collection("businessUnits").get();
     const all = snaps.docs.map((d) => d.data() as BusinessUnit);
     if (isSuperAdmin(a)) return { units: all };
-    const allowed = new Set([a.emp.businessId, ...(adminUnits(a) ?? [])]);
+    const allowed = new Set([a.emp.businessId, ...(a.emp.managerBusinessIds ?? []), ...(adminUnits(a) ?? [])]);
     return { units: all.filter((u) => allowed.has(u.code)) };
   });
 
   app.get("/api/units/:code", pre, async (req) => {
     const { code } = req.params as { code: string };
     const a = req.actor;
-    if (!isSuperAdmin(a) && a.emp.businessId !== code && !isAdminOf(a, code)) throw forbidden();
+    if (!isSuperAdmin(a) && !managesUnit(a, code) && !isAdminOf(a, code)) throw forbidden();
     return { unit: await getUnit(ctx, code) };
   });
 
@@ -43,6 +43,7 @@ export function registerUnitRoutes(app: FastifyInstance, ctx: AppContext): void 
       location: null,
       defaultShift: input.defaultShift ?? { start: "09:30", end: "22:00" },
       salesCategories: [],
+      salesStyle: salesStyleOf({ name: input.name, code: input.code }),
       holidays: [],
       idCounter: 0,
       admins: [],

@@ -1,8 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
+  computeIncentive,
   daysInMonth,
   dateIST,
+  DEFAULT_SLABS,
   eligibleDays,
   monthKeyIST,
   projectedSalary,
@@ -15,9 +17,9 @@ import {
 import type { AppContext } from "../context.js";
 import { isAdminOf, isAnyAdmin, isManager, isSuperAdmin } from "../access.js";
 import { forbidden } from "../http.js";
-import type { AttendanceDoc, DailySalesDoc, EmployeeDoc, EmployeePayDoc, LeaveDoc } from "../types.js";
+import type { AttendanceDoc, DailySalesDoc, EmployeeDoc, EmployeePayDoc, EmployeeTargetDoc, LeaveDoc } from "../types.js";
 import { attendanceId, eligibleDates, loadDayDetails, streakAsOf } from "../services/stats.js";
-import { salesId } from "../services/sales.js";
+import { monthSales, salesId } from "../services/sales.js";
 import type { LeadDoc } from "../services/leads.js";
 import type { TaskDoc } from "../services/recurring.js";
 import type { ScoreDoc, LeaderboardEntry } from "../services/scores.js";
@@ -25,6 +27,7 @@ import type { PayrollRun } from "../services/payroll.js";
 import { summarizeTasks } from "./tasks.js";
 import { counts } from "./leads.js";
 import { listScopedEmployees } from "./employees.js";
+import { performancePoster } from "../services/posters.js";
 import { guard } from "./guard.js";
 
 export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): void {
@@ -40,7 +43,7 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
 
     const D = daysInMonth(month);
     const E = eligibleDays(month, emp.joiningDate, emp.exitDate);
-    const [attSnap, taskSnaps, leadSnaps, salesSnap, paySnap, scoreSnap, throughToday, penSnap] = await Promise.all([
+    const [attSnap, taskSnaps, leadSnaps, salesSnap, paySnap, scoreSnap, throughToday, penSnap, targetSnap, unitSnap, monthSoFar] = await Promise.all([
       ctx.db.collection("attendance").doc(attendanceId(emp.employeeId, today)).get(),
       ctx.db.collection("tasks").where("assigneeId", "==", emp.employeeId).get(),
       ctx.db.collection("leads").where("assigneeId", "==", emp.employeeId).get(),
@@ -49,6 +52,9 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
       ctx.db.collection("scores").doc(`${emp.employeeId}_${month}`).get(),
       loadDayDetails(ctx, emp, eligibleDates(emp, month, today), today),
       ctx.db.collection("penalties").where("employeeId", "==", emp.employeeId).get(),
+      ctx.db.collection("employeeTargets").doc(emp.employeeId).get(),
+      ctx.db.collection("businessUnits").doc(emp.businessId).get(),
+      monthSales(ctx, emp.employeeId, month, today),
     ]);
     const att = attSnap.exists ? (attSnap.data() as AttendanceDoc) : null;
     const tasks = summarizeTasks(taskSnaps.docs.map((d) => d.data() as TaskDoc).filter((t) => !t.isTemplate), now);
@@ -80,6 +86,31 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
 
     const grossSoFar = salarySoFar(pay.committedPaise, presentSoFar);
     const grossProjected = projectedSalary({ committedPaise: pay.committedPaise, D, E, presentSoFar, remainingEligibleDays: remaining });
+    const target = targetSnap.exists ? (targetSnap.data() as EmployeeTargetDoc) : null;
+    const targetPaise = target?.targetPaise && target.targetPaise > 0 ? target.targetPaise : null;
+    const incentive = computeIncentive({
+      monthlySalesPaise: monthSoFar.amountTotalPaise,
+      targetPaise,
+      slabs: target?.slabs?.length ? target.slabs : DEFAULT_SLABS,
+    });
+    const unit = unitSnap.exists ? (unitSnap.data() as BusinessUnit) : null;
+    const cats = (target?.categoryTargetsPaise ?? {});
+    const categories = (unit?.salesCategories ?? [])
+      .filter((c) => c.type === "amount" && c.active)
+      .sort((a, b) => a.order - b.order)
+      .map((c) => {
+        const set = cats[c.id];
+        const catTarget = set !== undefined && set > 0 ? set : null;
+        const achievedPaise = monthSoFar.byCategory[c.id] ?? 0;
+        return {
+          id: c.id,
+          name: c.name,
+          targetPaise: catTarget,
+          achievedPaise,
+          remainingPaise: catTarget === null ? null : Math.max(0, catTarget - achievedPaise),
+        };
+      })
+      .filter((c) => c.targetPaise !== null || c.achievedPaise > 0);
     return {
       dateIST: today,
       attendance: att ? { punchedIn: !!att.punchInAt, punchedOut: !!att.punchOutAt } : { punchedIn: false, punchedOut: false },
@@ -89,6 +120,14 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
       salarySoFarPaise: Math.max(0, grossSoFar - pendingDeductionPaise),
       projectedSalaryPaise: Math.max(0, grossProjected - pendingDeductionPaise),
       pendingDeductionPaise,
+      progress: {
+        targetPaise,
+        achievedPaise: monthSoFar.amountTotalPaise,
+        remainingPaise: targetPaise === null ? null : Math.max(0, targetPaise - monthSoFar.amountTotalPaise),
+        achievementPct: incentive.achievementPct,
+        incentivePaise: incentive.incentivePaise,
+        categories,
+      },
       leave: { used: leaveUsed, free: 2, overFree: leaveUsed > 2 },
       rank: score ? { unit: score.rank, all: score.rankAll, score: score.score, gap } : null,
       streak,
@@ -106,7 +145,9 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
     const q = z.object({ scope: z.enum(["unit", "all"]).default("unit"), unit: z.string().optional(), month: z.string().regex(/^\d{4}-\d{2}$/).optional() }).parse(req.query);
     const month = q.month ?? monthKeyIST(ctx.clock());
     const unit = q.unit ?? req.actor.emp.businessId;
-    if (unit !== req.actor.emp.businessId && !isAdminOf(req.actor, unit)) throw forbidden("You can only see your own unit's ranking.");
+    if (unit !== req.actor.emp.businessId && !(req.actor.emp.managerBusinessIds ?? []).includes(unit) && !isAdminOf(req.actor, unit)) {
+      throw forbidden("You can only see your own unit's ranking.");
+    }
     const id = q.scope === "all" ? `ALL_${month}` : `${unit}_${month}`;
     const snap = await ctx.db.collection("leaderboards").doc(id).get();
     const entries = snap.exists ? ((snap.data() as { entries: LeaderboardEntry[] }).entries) : [];
@@ -156,30 +197,39 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
     const prevMonthKey = monthKeyIST(new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)) - 2, 15)));
     const out = await Promise.all(units.map(async (u) => {
       const list = emps.filter((e) => e.businessId === u.code);
-      const [rows, perEmp, saleSnaps, run] = await Promise.all([
+      const ids = new Set(list.map((e) => e.employeeId));
+      const [rows, taskSnap, leadSnap, saleSnaps, run] = await Promise.all([
         todayRows(ctx, list, today, nowMin),
-        Promise.all(
-          list.map(async (e) => {
-            const [tSnap, lSnap] = await Promise.all([
-              ctx.db.collection("tasks").where("assigneeId", "==", e.employeeId).get(),
-              ctx.db.collection("leads").where("assigneeId", "==", e.employeeId).get(),
-            ]);
-            return {
-              tasks: summarizeTasks(tSnap.docs.map((d) => d.data() as TaskDoc).filter((t) => !t.isTemplate), now),
-              leads: counts(lSnap.docs.map((d) => d.data() as LeadDoc), today, month),
-            };
-          }),
-        ),
+        ctx.db.collection("tasks").where("businessId", "==", u.code).get(),
+        ctx.db.collection("leads").where("businessId", "==", u.code).get(),
         list.length ? ctx.db.getAll(...list.map((e) => ctx.db.collection("dailySales").doc(salesId(e.employeeId, today)))) : Promise.resolve([]),
         ctx.db.collection("payrollRuns").doc(`${u.code}_${prevMonthKey}`).get(),
       ]);
+      const tasksByEmp = new Map<string, TaskDoc[]>();
+      for (const d of taskSnap.docs) {
+        const t = d.data() as TaskDoc;
+        if (t.isTemplate || !ids.has(t.assigneeId)) continue;
+        const arr = tasksByEmp.get(t.assigneeId) ?? [];
+        arr.push(t);
+        tasksByEmp.set(t.assigneeId, arr);
+      }
+      const leadsByEmp = new Map<string, LeadDoc[]>();
+      for (const d of leadSnap.docs) {
+        const l = d.data() as LeadDoc;
+        if (!l.assigneeId || !ids.has(l.assigneeId)) continue;
+        const arr = leadsByEmp.get(l.assigneeId) ?? [];
+        arr.push(l);
+        leadsByEmp.set(l.assigneeId, arr);
+      }
       let assigned = 0;
       let done = 0;
       let followUps = 0;
-      for (const p of perEmp) {
-        assigned += p.tasks.todayTotal;
-        done += p.tasks.todayDone;
-        followUps += p.leads.todayFollowUps + p.leads.overdue;
+      for (const e of list) {
+        const tasks = summarizeTasks(tasksByEmp.get(e.employeeId) ?? [], now);
+        const leads = counts(leadsByEmp.get(e.employeeId) ?? [], today, month);
+        assigned += tasks.todayTotal;
+        done += tasks.todayDone;
+        followUps += leads.todayFollowUps + leads.overdue;
       }
       const salesByCategory: Record<string, number> = {};
       for (const sale of saleSnaps) {
@@ -201,6 +251,66 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
     return { dateIST: today, units: out };
   });
 
+  const teamOnly = (actor: Parameters<typeof isManager>[0]) => {
+    if (!isManager(actor) && !isAnyAdmin(actor)) throw forbidden("Only a team leader or an admin can see this report.");
+  };
+
+  // One arrival sheet for the group: who came first, who is late, who is absent.
+  app.get("/api/dashboard/arrival", pre, async (req) => {
+    teamOnly(req.actor);
+    const q = z.object({ unit: z.string().optional() }).parse(req.query);
+    const now = ctx.clock();
+    const today = dateIST(now);
+    const nowMin = minutesOfDayIST(now);
+    const team = (await listScopedEmployees(ctx, req.actor, q.unit)).filter((e) => onDay(e, today));
+    const rows = await todayRows(ctx, team, today, nowMin);
+    const codes = [...new Set(rows.map((r) => r.businessId))];
+    const unitSnaps = codes.length ? await ctx.db.getAll(...codes.map((c) => ctx.db.collection("businessUnits").doc(c))) : [];
+    const names = new Map(codes.map((c, i) => [c, unitSnaps[i]?.exists ? (unitSnaps[i]?.data() as { name: string }).name : c]));
+    const units = codes.sort().map((code) => {
+      const list = rows.filter((r) => r.businessId === code);
+      const arrived = list.filter((r) => r.punchedIn && r.punchInAt).sort((a, b) => (a.punchInAt ?? "").localeCompare(b.punchInAt ?? ""));
+      const rest = list.filter((r) => !r.punchedIn).sort((a, b) => a.name.localeCompare(b.name));
+      const first = arrived[0];
+      return {
+        code,
+        name: names.get(code) ?? code,
+        first: first ? { employeeId: first.employeeId, name: first.name, punchInAt: first.punchInAt } : null,
+        present: list.filter((r) => r.punchedIn).length,
+        late: list.filter((r) => r.late).length,
+        absent: list.filter((r) => r.state === "absent").length,
+        onLeave: list.filter((r) => r.state === "onLeave").length,
+        notYet: list.filter((r) => r.state === "notYet").length,
+        rows: [...arrived, ...rest].map((r) => ({
+          employeeId: r.employeeId,
+          name: r.name,
+          state: r.state,
+          late: r.late,
+          punchInAt: r.punchInAt,
+          place: r.punchedIn ? arrived.findIndex((a) => a.employeeId === r.employeeId) + 1 : null,
+        })),
+      };
+    });
+    return { dateIST: today, units };
+  });
+
+  // Next-morning sheet from yesterday's attendance, sales and leads, plus this month and rank.
+  app.get("/api/dashboard/performance", pre, async (req) => {
+    teamOnly(req.actor);
+    const q = z.object({ unit: z.string().optional() }).parse(req.query);
+    const today = dateIST(ctx.clock());
+    const yesterday = addDays(today, -1);
+    const through = yesterday.slice(0, 7) === today.slice(0, 7) ? today : yesterday;
+    const team = (await listScopedEmployees(ctx, req.actor, q.unit)).filter((e) => onDay(e, yesterday));
+    const days = await todayRows(ctx, team, yesterday, 24 * 60);
+    const units = await performancePoster(ctx, team, yesterday, through, days);
+    return { yesterday, month: through.slice(0, 7), units };
+  });
+
+}
+
+function onDay(e: EmployeeDoc, day: string): boolean {
+  return e.status === "active" && !e.roles.includes("superAdmin") && e.joiningDate <= day && (!e.exitDate || e.exitDate >= day);
 }
 
 export type TodayState = "present" | "onLeave" | "absent" | "notYet";

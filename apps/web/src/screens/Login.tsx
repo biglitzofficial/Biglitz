@@ -3,39 +3,64 @@ import { post } from "../lib/api";
 import { useAuth } from "../auth";
 import { Btn, ErrorBox, Field, Input, Notice, useAction } from "../ui";
 
+function BrandPanel({ title, line }: { title: string; line: string }) {
+  return (
+    <section className="relative overflow-hidden bg-ink px-8 py-8 text-white sm:px-10 sm:py-10">
+      <div className="absolute -right-16 -top-16 h-40 w-40 rounded-full bg-brand/40" />
+      <div className="absolute -bottom-20 -left-10 h-44 w-44 rounded-full bg-sun/90" />
+      <div className="relative flex items-center gap-3">
+        <span className="grid h-12 w-12 place-items-center rounded-2xl bg-sun text-xl font-bold text-ink">B</span>
+        <div>
+          <div className="text-sm font-semibold tracking-wide text-white/70">Biglitz</div>
+          <div className="text-lg font-semibold leading-none">Team</div>
+        </div>
+      </div>
+      <div className="relative mt-8 max-w-sm">
+        <h1 className="text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">{title}</h1>
+        <p className="mt-3 text-sm leading-relaxed text-white/75">{line}</p>
+      </div>
+    </section>
+  );
+}
+
 export function Login() {
   const { login } = useAuth();
   const [mobile, setMobile] = useState("");
   const [pin, setPin] = useState("");
   const { busy, error, run } = useAction();
+  const admin = window.location.pathname.startsWith("/admin");
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 bg-slate-900 p-6 text-white">
-      <div className="text-center">
-        <h1 className="text-3xl font-bold text-amber-400">Biglitz Team</h1>
-        <p className="text-sm text-slate-400">
-          {window.location.pathname.startsWith("/admin") ? "Admin portal: sign in with your mobile number and PIN" : "Sign in with your mobile number and PIN"}
-        </p>
+    <main className="flex min-h-screen items-center justify-center bg-canvas p-4 text-ink sm:p-8">
+      <div className="grid w-full max-w-4xl overflow-hidden rounded-[28px] bg-white shadow-[0_30px_70px_-28px_rgba(11,31,58,0.55)] md:grid-cols-[1.05fr_1fr]">
+        <BrandPanel
+          title={admin ? "Admin portal." : "Good to see you."}
+          line="Punch in, track sales, tasks and salary. One login for the whole team."
+        />
+        <form
+          className="flex flex-col justify-center gap-4 px-6 py-8 sm:px-10"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(() => login(mobile.trim(), pin));
+          }}
+        >
+          <div>
+            <h2 className="text-xl font-semibold tracking-tight">Sign in</h2>
+            <p className="mt-1 text-sm text-ink/60">Mobile number and 4-digit PIN.</p>
+          </div>
+          <Field label="Mobile number">
+            <Input inputMode="numeric" autoComplete="username" maxLength={10} value={mobile} onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))} placeholder="10-digit mobile" className="h-12 bg-white text-base" />
+          </Field>
+          <Field label="4-digit PIN">
+            <Input type="password" inputMode="numeric" autoComplete="current-password" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} placeholder="••••" className="h-12 bg-white text-base tracking-[0.4em]" />
+          </Field>
+          <ErrorBox message={error} />
+          <Btn type="submit" disabled={busy || mobile.length !== 10 || pin.length !== 4} className="mt-1 h-12 w-full text-base">
+            {busy ? "Signing in…" : "Sign in"}
+          </Btn>
+          <p className="text-xs text-ink/50">Forgot your PIN? Ask your Admin to reset it.</p>
+        </form>
       </div>
-      <form
-        className="space-y-3 rounded-2xl bg-white p-4 text-slate-900"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void run(() => login(mobile.trim(), pin));
-        }}
-      >
-        <Field label="Mobile number">
-          <Input inputMode="numeric" autoComplete="username" maxLength={10} value={mobile} onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))} placeholder="10-digit mobile" />
-        </Field>
-        <Field label="4-digit PIN">
-          <Input type="password" inputMode="numeric" autoComplete="current-password" maxLength={4} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} placeholder="••••" />
-        </Field>
-        <ErrorBox message={error} />
-        <Btn type="submit" disabled={busy || mobile.length !== 10 || pin.length !== 4} className="w-full">
-          {busy ? "Signing in…" : "Sign in"}
-        </Btn>
-      </form>
-      <p className="text-center text-xs text-slate-500">Forgot your PIN? Ask your Admin to reset it.</p>
     </main>
   );
 }
@@ -66,7 +91,7 @@ export function ChangePin({ forced }: { forced: boolean }) {
 
   const form = (
     <form
-      className="space-y-3 rounded-2xl bg-white p-4 text-slate-900"
+      className={forced ? "space-y-4" : "space-y-3 rounded-2xl bg-white p-4 text-ink"}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -88,12 +113,16 @@ export function ChangePin({ forced }: { forced: boolean }) {
 
   if (!forced) return form;
   return (
-    <main className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-4 bg-slate-900 p-6">
-      <h1 className="text-center text-2xl font-bold text-amber-400">Set your PIN</h1>
-      {form}
-      <button type="button" onClick={() => void logout()} className="text-sm text-slate-400 underline">
-        Sign out
-      </button>
+    <main className="flex min-h-screen items-center justify-center bg-canvas p-4 sm:p-8">
+      <div className="grid w-full max-w-4xl overflow-hidden rounded-[28px] bg-white shadow-[0_30px_70px_-28px_rgba(11,31,58,0.55)] md:grid-cols-[1.05fr_1fr]">
+        <BrandPanel title="Choose your PIN." line="Your admin set a temporary PIN. Pick your own before you continue." />
+        <div className="px-6 py-8 sm:px-10">
+          {form}
+          <button type="button" onClick={() => void logout()} className="mt-4 text-sm font-semibold text-brand">
+            Sign out
+          </button>
+        </div>
+      </div>
     </main>
   );
 }

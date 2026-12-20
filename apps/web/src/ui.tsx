@@ -4,9 +4,9 @@ import { ApiError, screenCache } from "./lib/api";
 export const errMsg = (e: unknown): string => (e instanceof Error ? e.message : "Something went wrong.");
 
 export function Card({ children, className = "", onClick }: { children: ReactNode; className?: string; onClick?: () => void }) {
-  const base = `rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200 ${className}`;
+  const base = `rounded-2xl border-2 border-ink bg-white p-4 ${className}`;
   return onClick ? (
-    <button type="button" onClick={onClick} className={`${base} block w-full text-left active:bg-slate-50`}>
+    <button type="button" onClick={onClick} className={`${base} block w-full text-left`}>
       {children}
     </button>
   ) : (
@@ -30,17 +30,17 @@ export function Btn({
   className?: string;
 }) {
   const colors = {
-    primary: "bg-amber-500 text-slate-900 hover:bg-amber-400",
-    ghost: "bg-slate-100 text-slate-800 hover:bg-slate-200",
-    danger: "bg-red-600 text-white hover:bg-red-500",
-    success: "bg-emerald-600 text-white hover:bg-emerald-500",
+    primary: "border-2 border-ink bg-brand text-white hover:bg-brand-dark",
+    ghost: "border-2 border-ink bg-white text-ink hover:bg-sun/50",
+    danger: "border-2 border-ink bg-white font-semibold text-red-600 hover:bg-red-50",
+    success: "border-2 border-ink bg-white text-emerald-700 hover:bg-emerald-50",
   }[kind];
   return (
     <button
       type={type}
       onClick={onClick}
       disabled={disabled}
-      className={`rounded-xl px-4 py-3 text-sm font-semibold transition disabled:opacity-50 ${colors} ${className}`}
+      className={`rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-40 ${colors} ${className}`}
     >
       {children}
     </button>
@@ -50,14 +50,14 @@ export function Btn({
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label className="block space-y-1">
-      <span className="text-xs font-medium text-slate-600">{label}</span>
+      <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/70">{label}</span>
       {children}
       {hint && <span className="block text-xs text-slate-500">{hint}</span>}
     </label>
   );
 }
 
-export const inputCls = "w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-amber-500";
+export const inputCls = "w-full rounded-xl border-2 border-ink bg-white px-3 py-2.5 text-sm text-ink outline-none focus:border-brand";
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`${inputCls} ${props.className ?? ""}`} />;
@@ -81,22 +81,27 @@ export function Notice({ children, tone = "info" }: { children: ReactNode; tone?
 export function Badge({ children, tone = "slate" }: { children: ReactNode; tone?: "slate" | "green" | "red" | "amber" | "blue" }) {
   const c = {
     slate: "bg-slate-100 text-slate-700",
-    green: "bg-emerald-100 text-emerald-800",
+    green: "border border-emerald-600 bg-white text-emerald-700",
     red: "bg-red-100 text-red-800",
     amber: "bg-amber-100 text-amber-900",
-    blue: "bg-sky-100 text-sky-800",
+    blue: "bg-brand/10 text-brand-dark",
   }[tone];
   return <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${c}`}>{children}</span>;
 }
 
 export function Spinner({ label = "Loading…" }: { label?: string }) {
-  return <p className="p-6 text-center text-sm text-slate-500">{label}</p>;
+  return (
+    <div className="space-y-2" aria-busy="true" aria-label={label}>
+      <div className="h-20 animate-pulse rounded-2xl bg-white/80" />
+      <div className="h-20 animate-pulse rounded-2xl bg-white/70" />
+    </div>
+  );
 }
 
 export function PageTitle({ children, right }: { children: ReactNode; right?: ReactNode }) {
   return (
     <div className="mb-3 flex items-center justify-between gap-2">
-      <h1 className="text-lg font-bold text-slate-900">{children}</h1>
+      <h1 className="text-3xl font-bold tracking-tight text-ink">{children}</h1>
       {right}
     </div>
   );
@@ -104,13 +109,13 @@ export function PageTitle({ children, right }: { children: ReactNode; right?: Re
 
 export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Array<{ id: T; label: string }>; value: T; onChange: (t: T) => void }) {
   return (
-    <div className="mb-3 flex gap-1 overflow-x-auto rounded-xl bg-slate-200 p-1">
+    <div className="mb-4 flex gap-1 overflow-x-auto rounded-2xl border-2 border-ink bg-white p-1">
       {tabs.map((t) => (
         <button
           key={t.id}
           type="button"
           onClick={() => onChange(t.id)}
-          className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium ${value === t.id ? "bg-white text-slate-900 shadow-sm" : "text-slate-600"}`}
+          className={`whitespace-nowrap rounded-xl px-3 py-1.5 text-sm font-semibold transition ${value === t.id ? "bg-ink text-white" : "text-ink/55 hover:bg-canvas"}`}
         >
           {t.label}
         </button>
@@ -190,11 +195,11 @@ export function useAction() {
 
 export function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-t-2xl bg-white p-4 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 backdrop-blur-[2px] sm:items-center" onClick={onClose}>
+      <div className="max-h-[90vh] w-full max-w-lg space-y-3 overflow-y-auto rounded-t-3xl bg-white p-5 shadow-2xl sm:rounded-3xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between">
-          <h2 className="font-bold">{title}</h2>
-          <button type="button" onClick={onClose} className="text-slate-500" aria-label="Close">
+          <h2 className="text-base font-bold tracking-tight">{title}</h2>
+          <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full text-ink/50 hover:bg-canvas" aria-label="Close">
             ✕
           </button>
         </div>

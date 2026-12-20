@@ -1,4 +1,5 @@
 import { currentIdToken } from "./firebase";
+import { readToken, saveToken, screenCache } from "./session";
 
 const BASE = (import.meta.env.VITE_API_URL ?? "").replace(/\/$/, "");
 
@@ -16,7 +17,11 @@ async function send(method: string, path: string, body?: unknown, auth = true): 
   const headers: Record<string, string> = {};
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (auth) {
-    const token = await currentIdToken();
+    let token = readToken();
+    if (!token) {
+      token = await currentIdToken();
+      if (token) saveToken(token);
+    }
     if (token) headers.Authorization = `Bearer ${token}`;
   }
   let res: Response;
@@ -41,7 +46,7 @@ async function send(method: string, path: string, body?: unknown, auth = true): 
 }
 
 /** Screen data cache (stale-while-revalidate): screens render the last result instantly, then refresh. Cleared on any write or sign-out. */
-export const screenCache = new Map<string, unknown>();
+export { screenCache } from "./session";
 export const clearScreenCache = (): void => screenCache.clear();
 
 export async function api<T>(method: "GET" | "POST" | "PUT" | "PATCH", path: string, body?: unknown, auth = true): Promise<T> {

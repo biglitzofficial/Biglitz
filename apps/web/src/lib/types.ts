@@ -18,6 +18,7 @@ export interface Employee {
   requiresSalesEntry: boolean;
   adminBusinessIds: string[];
   canApprovePayrollFor: string[];
+  managerBusinessIds?: string[];
 }
 
 export interface Me {
@@ -43,6 +44,15 @@ export interface Home {
   salarySoFarPaise: number;
   projectedSalaryPaise: number;
   pendingDeductionPaise?: number;
+  /** This month, for the signed-in person only. Incentive is the spec 8.6 estimate on sales so far. */
+  progress?: {
+    targetPaise: number | null;
+    achievedPaise: number;
+    remainingPaise: number | null;
+    achievementPct: number;
+    incentivePaise: number;
+    categories: Array<{ id: string; name: string; targetPaise: number | null; achievedPaise: number; remainingPaise: number | null }>;
+  };
   leave: { used: number; free: number; overFree: boolean };
   rank: { unit: number; all: number; score: number; gap: { toRank: number; points: number } | null } | null;
   streak: number;

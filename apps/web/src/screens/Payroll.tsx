@@ -281,7 +281,7 @@ function Bar({ label, value, max, text }: { label: string; value: number; max: n
     <div className="flex items-center gap-2 text-sm">
       <div className="w-24 shrink-0 truncate text-slate-600">{label}</div>
       <div className="h-4 flex-1 rounded bg-slate-100">
-        <div className="h-4 rounded bg-amber-400" style={{ width: `${max ? Math.max(2, (value / max) * 100) : 0}%` }} />
+        <div className="h-4 rounded bg-brand" style={{ width: `${max ? Math.max(2, (value / max) * 100) : 0}%` }} />
       </div>
       <div className="w-24 shrink-0 text-right font-medium">{text}</div>
     </div>

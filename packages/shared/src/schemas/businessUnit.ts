@@ -11,6 +11,18 @@ export const salesCategorySchema = z.object({
 });
 export type SalesCategory = z.infer<typeof salesCategorySchema>;
 
+/** How staff sales entry is worded. product = mobile (product + value). package = gym (package + price). */
+export const salesStyleSchema = z.enum(["product", "package", "standard"]);
+export type SalesStyle = z.infer<typeof salesStyleSchema>;
+
+/** Stored style wins. Otherwise a gym/fitness name or F6G code is package, a mobile name or BM is product. */
+export function salesStyleOf(unit: { name: string; code: string; salesStyle?: SalesStyle | null }): SalesStyle {
+  if (unit.salesStyle === "product" || unit.salesStyle === "package" || unit.salesStyle === "standard") return unit.salesStyle;
+  if (/^F6G/i.test(unit.code) || /gym|fitness/i.test(unit.name)) return "package";
+  if (/^BM$/i.test(unit.code) || /mobile/i.test(unit.name)) return "product";
+  return "standard";
+}
+
 export const businessCodeSchema = z
   .string()
   .regex(/^[A-Z0-9]{2,6}$/, "Code must be 2-6 uppercase letters or digits");
@@ -28,6 +40,8 @@ export const businessUnitSchema = z.object({
     .nullable(),
   defaultShift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }),
   salesCategories: z.array(salesCategorySchema),
+  /** Optional. Missing on older units; the app infers it from the name until an admin sets it. */
+  salesStyle: salesStyleSchema.optional(),
   holidays: z.array(z.object({ date: z.string(), name: z.string() })),
   idCounter: z.number().int().nonnegative(),
   admins: z.array(z.string()),

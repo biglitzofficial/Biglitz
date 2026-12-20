@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { api, clearScreenCache, get } from "./lib/api";
+import { ApiError, api, clearScreenCache, get } from "./lib/api";
 import { signInWithToken, signOutUser, watchAuth } from "./lib/firebase";
+import { clearMe, clearToken, readMe, saveMe, saveToken } from "./lib/session";
 import type { Me } from "./lib/types";
 
 interface AuthState {
@@ -14,42 +15,73 @@ interface AuthState {
 const Ctx = createContext<AuthState | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [me, setMe] = useState<Me | null>(null);
-  const [ready, setReady] = useState(false);
+  const cached = readMe<Me>();
+  const [me, setMe] = useState<Me | null>(cached);
+  const [ready, setReady] = useState(cached !== null);
 
   const refresh = useCallback(async () => {
-    setMe(await get<Me>("/api/me"));
+    const next = await get<Me>("/api/me");
+    saveMe(next);
+    setMe(next);
   }, []);
 
-  useEffect(
-    () =>
-      watchAuth((user) => {
-        if (!user) {
+  useEffect(() => {
+    let live = true;
+    const slow = window.setTimeout(() => {
+      if (live) setReady(true);
+    }, 2000);
+    const unsub = watchAuth((user) => {
+      if (!user) {
+        clearToken();
+        clearMe();
+        clearScreenCache();
+        if (live) {
           setMe(null);
           setReady(true);
-          return;
         }
-        get<Me>("/api/me")
-          .then(setMe)
-          .catch(() => {
-            // Revoked / exited / deleted: drop the session.
+        return;
+      }
+      void (async () => {
+        try {
+          saveToken(await user.getIdToken());
+          const next = await get<Me>("/api/me");
+          saveMe(next);
+          if (live) setMe(next);
+        } catch (e) {
+          const rejected = e instanceof ApiError && (e.status === 401 || e.status === 403);
+          if (rejected || !readMe<Me>()) {
+            clearToken();
+            clearMe();
+            clearScreenCache();
             void signOutUser();
-            setMe(null);
-          })
-          .finally(() => setReady(true));
-      }),
-    [],
-  );
+            if (live) setMe(null);
+          }
+        } finally {
+          if (live) setReady(true);
+        }
+      })();
+    });
+    return () => {
+      live = false;
+      window.clearTimeout(slow);
+      unsub();
+    };
+  }, []);
 
   const login = useCallback(async (mobile: string, pin: string) => {
     const portal = window.location.pathname.startsWith("/admin") ? "admin" : "app";
-    const res = await api<{ token: string }>("POST", "/api/auth/login", { mobile, pin, portal }, false);
-    await signInWithToken(res.token);
-    setMe(await get<Me>("/api/me"));
+    const res = await api<{ token: string; me?: Me }>("POST", "/api/auth/login", { mobile, pin, portal }, false);
+    const cred = await signInWithToken(res.token);
+    saveToken(await cred.user.getIdToken());
+    const next = res.me ?? (await get<Me>("/api/me"));
+    saveMe(next);
+    setMe(next);
   }, []);
 
   const logout = useCallback(async () => {
     clearScreenCache();
+    clearToken();
+    clearMe();
     await signOutUser();
     setMe(null);
     window.location.hash = "";

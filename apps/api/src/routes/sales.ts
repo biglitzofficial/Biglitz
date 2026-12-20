@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
-import { dateIST, monthKeyIST, salesCorrectionInput, salesEntryInput, type BusinessUnit } from "@biglitz/shared";
+import { dateIST, monthKeyIST, salesCorrectionInput, salesEntryInput, salesStyleOf, type BusinessUnit } from "@biglitz/shared";
 import type { AppContext } from "../context.js";
 import { canManage, requireManage } from "../access.js";
 import { audit } from "../audit.js";
@@ -54,6 +54,7 @@ export function registerSalesRoutes(app: FastifyInstance, ctx: AppContext): void
     return {
       dateIST: today,
       categories: unit.salesCategories.filter((c) => c.active).sort((a, b) => a.order - b.order),
+      style: salesStyleOf(unit),
       required: req.actor.emp.requiresSalesEntry && unit.salesCategories.some((c) => c.active),
       entry: snap.exists ? snap.data() : null,
     };
@@ -133,11 +134,16 @@ export function registerSalesRoutes(app: FastifyInstance, ctx: AppContext): void
     const snaps = dates.length ? await ctx.db.getAll(...dates.map((d) => ctx.db.collection("dailySales").doc(salesId(target.employeeId, d)))) : [];
     const entries = snaps.filter((s) => s.exists).map((s) => s.data() as DailySalesDoc);
     const totals: Record<string, number> = {};
-    for (const e of entries) for (const [k, v] of Object.entries(e.values)) totals[k] = (totals[k] ?? 0) + v;
+    const quantityByCategory: Record<string, number> = {};
+    for (const e of entries) {
+      for (const [k, v] of Object.entries(e.values)) totals[k] = (totals[k] ?? 0) + v;
+      for (const [k, v] of Object.entries(e.quantities ?? {})) quantityByCategory[k] = (quantityByCategory[k] ?? 0) + v;
+    }
     return {
       month,
-      entries: entries.map((e) => ({ dateIST: e.dateIST, values: e.values, amountTotalPaise: e.amountTotalPaise, noSales: e.noSales })),
+      entries: entries.map((e) => ({ dateIST: e.dateIST, values: e.values, quantities: e.quantities ?? {}, amountTotalPaise: e.amountTotalPaise, noSales: e.noSales })),
       totalsByCategory: totals,
+      quantityByCategory,
       amountTotalPaise: entries.reduce((s, e) => s + e.amountTotalPaise, 0),
     };
   });
@@ -149,17 +155,27 @@ export function registerSalesRoutes(app: FastifyInstance, ctx: AppContext): void
     const month = q.month ?? monthKeyIST(ctx.clock());
     const dates = q.date ? [q.date] : dateRange(`${month}-01`, `${month}-31`).filter((d) => d.startsWith(month));
     const byUnit: Record<string, Record<string, number>> = {};
+    const byUnitQty: Record<string, Record<string, number>> = {};
     const byEmployee: Record<string, number> = {};
-    for (const e of team) {
-      const snaps = await ctx.db.getAll(...dates.map((d) => ctx.db.collection("dailySales").doc(salesId(e.employeeId, d))));
-      for (const s of snaps) {
-        if (!s.exists) continue;
-        const doc = s.data() as DailySalesDoc;
-        byEmployee[e.employeeId] = (byEmployee[e.employeeId] ?? 0) + doc.amountTotalPaise;
-        const u = (byUnit[e.businessId] ??= {});
-        for (const [k, v] of Object.entries(doc.values)) u[k] = (u[k] ?? 0) + v;
+    const byEmployeeQty: Record<string, number> = {};
+    const refs = team.flatMap((e) => dates.map((d) => ctx.db.collection("dailySales").doc(salesId(e.employeeId, d))));
+    const chunks: Array<Promise<FirebaseFirestore.DocumentSnapshot[]>> = [];
+    for (let i = 0; i < refs.length; i += 300) chunks.push(ctx.db.getAll(...refs.slice(i, i + 300)));
+    const snaps = (await Promise.all(chunks)).flat();
+    for (const s of snaps) {
+      if (!s.exists) continue;
+      const doc = s.data() as DailySalesDoc;
+      byEmployee[doc.employeeId] = (byEmployee[doc.employeeId] ?? 0) + doc.amountTotalPaise;
+      const u = (byUnit[doc.businessId] ??= {});
+      for (const [k, v] of Object.entries(doc.values)) u[k] = (u[k] ?? 0) + v;
+      const uq = (byUnitQty[doc.businessId] ??= {});
+      let sold = 0;
+      for (const [k, v] of Object.entries(doc.quantities ?? {})) {
+        uq[k] = (uq[k] ?? 0) + v;
+        sold += v;
       }
+      byEmployeeQty[doc.employeeId] = (byEmployeeQty[doc.employeeId] ?? 0) + sold;
     }
-    return { month, date: q.date ?? null, byUnit, byEmployee };
+    return { month, date: q.date ?? null, byUnit, byUnitQty, byEmployee, byEmployeeQty };
   });
 }

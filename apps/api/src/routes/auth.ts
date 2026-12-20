@@ -8,6 +8,7 @@ import { isAdminOf } from "../access.js";
 import { audit } from "../audit.js";
 import { badRequest, forbidden, HttpError, notFound, unauthorized } from "../http.js";
 import { guard } from "./guard.js";
+import { getUnit } from "./units.js";
 import type { AuthPinDoc, EmployeeDoc } from "../types.js";
 
 declare module "fastify" {
@@ -97,14 +98,25 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
       throw new HttpError(403, "NOT_AN_ADMIN", "This sign-in page is for Admins only. Use the normal app address.");
     }
 
-    await pinRef.update({ failedAttempts: 0, lockedUntil: null });
+    const [, unit] = await Promise.all([
+      pinRef.update({ failedAttempts: 0, lockedUntil: null }),
+      getUnit(ctx, emp.businessId),
+    ]);
     const token = await ctx.tokens.mint(employeeId, {
       employeeId,
       roles: emp.roles,
       businessIds: [emp.businessId, ...emp.adminBusinessIds],
       ...(emp.roles.includes("manager") ? { managerOf: employeeId } : {}),
     });
-    return { token, mustChangePin: pinDoc.mustChangePin };
+    return {
+      token,
+      mustChangePin: pinDoc.mustChangePin,
+      me: {
+        employee: emp,
+        mustChangePin: pinDoc.mustChangePin,
+        unit: { code: unit.code, name: unit.name, hasSales: unit.salesCategories.some((c) => c.active), location: unit.location },
+      },
+    };
   });
 
   app.post("/api/auth/change-pin", { preHandler: guard(ctx, { allowMustChangePin: true }) }, async (req) => {

@@ -9,10 +9,12 @@ import { CalendarView } from "./Attendance";
 import { LeadList } from "./Leads";
 import { AddTask, TaskList } from "./Tasks";
 import { showValue } from "./Sales";
+import { TeamReports } from "./TeamReports";
 
-type TeamTab = "today" | "people" | "tasks" | "leads" | "sales" | "leave" | "pools" | "ranking";
+type TeamTab = "today" | "reports" | "people" | "tasks" | "leads" | "sales" | "leave" | "pools" | "ranking";
 const TABS: Array<{ id: TeamTab; label: string }> = [
   { id: "today", label: "Today" },
+  { id: "reports", label: "Reports" },
   { id: "people", label: "People" },
   { id: "tasks", label: "Tasks" },
   { id: "leads", label: "Leads" },
@@ -26,7 +28,7 @@ function useUnits() {
   return useLoad(() => get<{ units: BusinessUnit[] }>("/api/units"), []);
 }
 
-function UnitPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function UnitPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const me = useMe();
   const units = useUnits();
   if (!isAdminish(me) || (units.data?.units.length ?? 0) < 2) return null;
@@ -238,7 +240,11 @@ function TeamSales() {
   const units = useUnits();
   const team = useLoad(() => get<{ employees: Employee[] }>("/api/employees"), []);
   const d = useLoad(
-    () => get<{ byUnit: Record<string, Record<string, number>>; byEmployee: Record<string, number> }>("/api/sales/team", { unit: unit || undefined, ...(scope === "today" ? { date: todayIST() } : { month: monthIST() }) }),
+    () =>
+      get<{ byUnit: Record<string, Record<string, number>>; byUnitQty: Record<string, Record<string, number>>; byEmployee: Record<string, number>; byEmployeeQty: Record<string, number> }>("/api/sales/team", {
+        unit: unit || undefined,
+        ...(scope === "today" ? { date: todayIST() } : { month: monthIST() }),
+      }),
     [unit, scope],
   );
   const name = (id: string) => team.data?.employees.find((e) => e.employeeId === id)?.name ?? id;
@@ -254,37 +260,91 @@ function TeamSales() {
         onChange={setScope}
       />
       <Async state={d}>
-        {(s) => (
-          <div className="space-y-3">
-            {Object.entries(s.byUnit).map(([u, cats]) => {
-              const unitDoc = units.data?.units.find((x) => x.code === u);
-              return (
-                <Card key={u}>
-                  <h2 className="mb-1 font-semibold">{unitDoc?.name ?? u}</h2>
-                  {Object.entries(cats).map(([cid, v]) => {
-                    const c = unitDoc?.salesCategories.find((x) => x.id === cid);
-                    return (
-                      <div key={cid} className="flex justify-between text-sm">
-                        <span>{c?.name ?? cid}</span>
-                        <span className="font-semibold">{c ? showValue(c, v) : v}</span>
-                      </div>
-                    );
-                  })}
-                </Card>
-              );
-            })}
-            <Card>
-              <h2 className="mb-1 font-semibold">By person (amount sales)</h2>
-              {Object.entries(s.byEmployee).sort(([, a], [, b]) => b - a).map(([id, v]) => (
-                <button key={id} type="button" onClick={() => go(`/team/emp/${id}?tab=sales`)} className="flex w-full justify-between py-0.5 text-sm">
-                  <span>{name(id)}</span>
-                  <span className="font-semibold">{inr(v)}</span>
-                </button>
-              ))}
-              {Object.keys(s.byEmployee).length === 0 && <p className="text-sm text-slate-500">No sales entries.</p>}
-            </Card>
-          </div>
-        )}
+        {(s) => {
+          const people = Object.entries(s.byEmployee).sort(([, a], [, b]) => b - a);
+          const peopleQty = people.reduce((n, [id]) => n + (s.byEmployeeQty?.[id] ?? 0), 0);
+          const peopleAmt = people.reduce((n, [, v]) => n + v, 0);
+          return (
+            <div className="space-y-3">
+              {Object.entries(s.byUnit).map(([u, cats]) => {
+                const unitDoc = units.data?.units.find((x) => x.code === u);
+                const order = new Map((unitDoc?.salesCategories ?? []).map((c) => [c.id, c.order]));
+                const rows = Object.entries(cats).sort(([a], [b]) => (order.get(a) ?? 999) - (order.get(b) ?? 999) || a.localeCompare(b));
+                const amountRows = rows.filter(([cid]) => unitDoc?.salesCategories.find((c) => c.id === cid)?.type !== "count");
+                const amountQty = amountRows.reduce((n, [cid]) => n + (s.byUnitQty?.[u]?.[cid] ?? 0), 0);
+                const amountPaise = amountRows.reduce((n, [, v]) => n + v, 0);
+                return (
+                  <Card key={u}>
+                    <h2 className="mb-2 text-base font-bold uppercase tracking-wide">{unitDoc?.name ?? u}</h2>
+                    <div className="overflow-x-auto">
+                      <table className="w-full border-collapse text-sm">
+                        <thead>
+                          <tr className="border-b-2 border-ink text-[11px] uppercase tracking-[0.12em] text-ink/50">
+                            <th className="py-1 pr-2 text-left font-semibold">Item</th>
+                            <th className="px-2 py-1 text-right font-semibold">Quantity</th>
+                            <th className="py-1 pl-2 text-right font-semibold">Price</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map(([cid, v]) => {
+                            const c = unitDoc?.salesCategories.find((x) => x.id === cid);
+                            const isCount = c?.type === "count";
+                            const qty = isCount ? v : (s.byUnitQty?.[u]?.[cid] ?? 0);
+                            return (
+                              <tr key={cid} className="border-b border-ink/10">
+                                <td className="py-1.5 pr-2">{c?.name ?? cid}</td>
+                                <td className="px-2 py-1.5 text-right font-semibold">{qty}</td>
+                                <td className="py-1.5 pl-2 text-right font-semibold">{isCount || !c ? "—" : showValue(c, v)}</td>
+                              </tr>
+                            );
+                          })}
+                          {amountRows.length > 0 && (
+                            <tr className="border-t-2 border-ink">
+                              <td className="py-1.5 pr-2 font-bold">Total</td>
+                              <td className="px-2 py-1.5 text-right font-bold">{amountQty}</td>
+                              <td className="py-1.5 pl-2 text-right font-bold">{inr(amountPaise)}</td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Card>
+                );
+              })}
+              <Card>
+                <h2 className="mb-2 text-base font-bold">By person</h2>
+                {people.length === 0 && <p className="text-sm text-slate-500">No sales entries.</p>}
+                {people.length > 0 && (
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b-2 border-ink text-[11px] uppercase tracking-[0.12em] text-ink/50">
+                          <th className="py-1 pr-2 text-left font-semibold">Person</th>
+                          <th className="px-2 py-1 text-right font-semibold">Quantity</th>
+                          <th className="py-1 pl-2 text-right font-semibold">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {people.map(([id, v]) => (
+                          <tr key={id} className="cursor-pointer border-b border-ink/10" onClick={() => go(`/team/emp/${id}?tab=sales`)}>
+                            <td className="py-1.5 pr-2">{name(id)}</td>
+                            <td className="px-2 py-1.5 text-right font-semibold">{s.byEmployeeQty?.[id] ?? 0}</td>
+                            <td className="py-1.5 pl-2 text-right font-semibold">{inr(v)}</td>
+                          </tr>
+                        ))}
+                        <tr className="border-t-2 border-ink">
+                          <td className="py-1.5 pr-2 font-bold">Total</td>
+                          <td className="px-2 py-1.5 text-right font-bold">{peopleQty}</td>
+                          <td className="py-1.5 pl-2 text-right font-bold">{inr(peopleAmt)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </Card>
+            </div>
+          );
+        }}
       </Async>
     </div>
   );
@@ -383,7 +443,7 @@ function PoolEditor({ pool, units, onClose, onSaved }: { pool: Pool | null; unit
       <Field label="Staff in the pool (tap in the order for rotation)">
         <div className="space-y-1">
           {candidates.map((e) => (
-            <button key={e.employeeId} type="button" onClick={() => toggle(e.employeeId)} className={`flex w-full justify-between rounded-lg px-3 py-2 text-sm ${order.includes(e.employeeId) ? "bg-amber-100" : "bg-slate-100"}`}>
+            <button key={e.employeeId} type="button" onClick={() => toggle(e.employeeId)} className={`flex w-full justify-between rounded-lg px-3 py-2 text-sm ${order.includes(e.employeeId) ? "bg-ink font-semibold text-sun" : "bg-white ring-1 ring-ink/8"}`}>
               <span>{e.name}</span>
               <span>{order.includes(e.employeeId) ? `#${order.indexOf(e.employeeId) + 1}` : ""}</span>
             </button>
@@ -481,6 +541,7 @@ export function Team({ tab }: { tab: string }) {
       <PageTitle>My team</PageTitle>
       <Tabs<TeamTab> tabs={TABS} value={active} onChange={(t) => go(`/team/${t}`)} />
       {active === "today" && <TeamToday />}
+      {active === "reports" && <TeamReports />}
       {active === "people" && <TeamPeople />}
       {active === "tasks" && <TeamTasks />}
       {active === "leads" && <TeamLeads />}
@@ -496,8 +557,9 @@ export function Team({ tab }: { tab: string }) {
 type EmpTab = "attendance" | "tasks" | "leads" | "sales" | "target" | "penalty";
 
 interface SalesMonth {
-  entries: Array<{ dateIST: string; values: Record<string, number>; amountTotalPaise: number; noSales: boolean }>;
+  entries: Array<{ dateIST: string; values: Record<string, number>; quantities?: Record<string, number>; amountTotalPaise: number; noSales: boolean }>;
   totalsByCategory: Record<string, number>;
+  quantityByCategory?: Record<string, number>;
   amountTotalPaise: number;
 }
 
@@ -576,10 +638,11 @@ function EmpSales({ employee }: { employee: Employee }) {
               <div className="text-xl font-bold">{inr(s.amountTotalPaise)}</div>
               {Object.entries(s.totalsByCategory).map(([id, v]) => {
                 const c = cat(id);
+                const qty = s.quantityByCategory?.[id] ?? 0;
                 return (
-                  <div key={id} className="flex justify-between text-sm">
+                  <div key={id} className="flex justify-between gap-3 text-sm">
                     <span>{c?.name ?? id}</span>
-                    <span>{c ? showValue(c, v) : v}</span>
+                    <span>{c?.type === "amount" ? `${qty} qty · ${showValue(c, v)}` : c ? showValue(c, v) : v}</span>
                   </div>
                 );
               })}

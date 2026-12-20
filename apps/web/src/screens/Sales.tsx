@@ -8,6 +8,8 @@ interface TodaySales {
   dateIST: string;
   categories: SalesCategory[];
   required: boolean;
+  /** product = mobile, package = gym, standard = quantity and amount. */
+  style?: "product" | "package" | "standard";
   entry: { values: Record<string, number>; quantities?: Record<string, number>; amountTotalPaise: number; noSales: boolean } | null;
 }
 
@@ -31,6 +33,9 @@ export function SalesForm({ data, onSaved }: { data: TodaySales; onSaved: () => 
     ),
   );
   const { busy, error, run } = useAction();
+  const style = data.style ?? "standard";
+  const valueLabel = style === "package" ? "Price (₹)" : style === "product" ? "Value (₹)" : "Amount (₹)";
+  const qtyLabel = style === "product" ? "Quantity" : "Quantity sold";
 
   const save = (noSales: boolean) =>
     run(async () => {
@@ -44,20 +49,25 @@ export function SalesForm({ data, onSaved }: { data: TodaySales; onSaved: () => 
 
   return (
     <div className="space-y-3">
+      {style === "product" && <p className="text-sm font-medium text-ink">Enter the product and its value.</p>}
+      {style === "package" && <p className="text-sm font-medium text-ink">Enter the package and its price.</p>}
       {data.categories.map((c) =>
         c.type === "amount" ? (
-          <div key={c.id} className="space-y-2 rounded-lg border border-slate-200 p-3">
-            <div className="text-sm font-medium text-slate-800">{c.name}</div>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Quantity sold">
-                <Input
-                  inputMode="numeric"
-                  value={qtys[c.id] ?? ""}
-                  onChange={(e) => setQtys({ ...qtys, [c.id]: e.target.value.replace(/\D/g, "") })}
-                  placeholder="0"
-                />
-              </Field>
-              <Field label="Amount (₹)">
+          <div key={c.id} className="space-y-2 rounded-2xl border-2 border-ink p-3">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/45">{style === "package" ? "Package" : style === "product" ? "Product" : "Category"}</div>
+            <div className="text-sm font-semibold text-ink">{c.name}</div>
+            <div className={style === "package" ? "" : "grid grid-cols-2 gap-2"}>
+              {style !== "package" && (
+                <Field label={qtyLabel}>
+                  <Input
+                    inputMode="numeric"
+                    value={qtys[c.id] ?? ""}
+                    onChange={(e) => setQtys({ ...qtys, [c.id]: e.target.value.replace(/\D/g, "") })}
+                    placeholder="0"
+                  />
+                </Field>
+              )}
+              <Field label={valueLabel}>
                 <Input
                   inputMode="numeric"
                   value={vals[c.id] ?? ""}
@@ -104,8 +114,8 @@ export function SalesToday() {
                     <div key={c.id} className="flex justify-between text-sm">
                       <span>{c.name}</span>
                       <span className="font-semibold">
-                        {c.type === "amount" && (d.entry?.quantities?.[c.id] ?? 0) > 0
-                          ? `${d.entry?.quantities?.[c.id]} pcs · ${showValue(c, d.entry?.values[c.id] ?? 0)}`
+                        {c.type === "amount" && d.style !== "package" && (d.entry?.quantities?.[c.id] ?? 0) > 0
+                          ? `${d.entry?.quantities?.[c.id]} · ${showValue(c, d.entry?.values[c.id] ?? 0)}`
                           : showValue(c, d.entry?.values[c.id] ?? 0)}
                       </span>
                     </div>

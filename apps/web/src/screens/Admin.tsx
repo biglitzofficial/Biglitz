@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { MapPicker, mapsEnabled } from "../MapPicker";
 import { get, patch, post, put, uploadToSignedUrl } from "../lib/api";
 import { inr, prettyDate, todayIST, dateTimeIST } from "../lib/format";
+import { salesStyleOf, type SalesStyle } from "@biglitz/shared";
 import type { BusinessUnit, Employee, Role, SalesCategory } from "../lib/types";
 import { back, go } from "../router";
 import { isSuper, useMe } from "../auth";
@@ -80,9 +81,15 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
   const [bank, setBank] = useState({ holder: "", number: "", ifsc: "" });
   const [adminUnits, setAdminUnits] = useState<string[]>([]);
   const [managerId, setManagerId] = useState("");
-  const team = useLoad(() => get<{ employees: Employee[] }>("/api/employees", { unit: f.businessId }), [f.businessId]);
+  const [managerUnits, setManagerUnits] = useState<string[]>([]);
+  const team = useLoad(() => get<{ employees: Employee[] }>("/api/employees"), []);
   const { busy, error, run } = useAction();
-  const managers = (team.data?.employees ?? []).filter((e) => e.roles.some((r) => r === "manager" || r === "admin") && e.status !== "exited");
+  const managers = (team.data?.employees ?? []).filter(
+    (e) =>
+      e.status !== "exited" &&
+      e.roles.some((r) => r === "manager" || r === "admin") &&
+      (e.businessId === f.businessId || (e.managerBusinessIds ?? []).includes(f.businessId) || e.adminBusinessIds.includes(f.businessId)),
+  );
   const unit = units.find((u) => u.code === f.businessId);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF({ ...f, [k]: v });
 
@@ -104,6 +111,7 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
         ...(f.aadhaar ? { aadhaarLast4: f.aadhaar } : {}),
         ...(bank.number ? { bank: { accountHolder: bank.holder, accountNumber: bank.number, ifsc: bank.ifsc } } : {}),
         ...(f.isAdmin ? { adminBusinessIds: adminUnits, canApprovePayrollFor: [] } : {}),
+        ...(f.isManager ? { managerBusinessIds: managerUnits } : {}),
       });
       onCreated(r.employee.employeeId);
       onClose();
@@ -163,6 +171,22 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={f.isManager} onChange={(e) => set("isManager", e.target.checked)} /> Is a Manager
       </label>
+      {f.isManager && (
+        <Field label="Also manager of">
+          <div className="flex flex-wrap gap-2">
+            {units.filter((u) => u.code !== f.businessId).map((u) => (
+              <button
+                key={u.code}
+                type="button"
+                onClick={() => setManagerUnits(managerUnits.includes(u.code) ? managerUnits.filter((c) => c !== u.code) : [...managerUnits, u.code])}
+                className={`rounded-lg px-3 py-1.5 text-sm ${managerUnits.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}
+              >
+                {u.name}
+              </button>
+            ))}
+          </div>
+        </Field>
+      )}
       {isSuperAdmin && (
         <>
           <label className="flex items-center gap-2 text-sm">
@@ -172,7 +196,7 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
             <Field label="Units this Admin manages">
               <div className="flex flex-wrap gap-2">
                 {units.map((u) => (
-                  <button key={u.code} type="button" onClick={() => setAdminUnits(adminUnits.includes(u.code) ? adminUnits.filter((x) => x !== u.code) : [...adminUnits, u.code])} className={`rounded-lg px-3 py-1.5 text-sm ${adminUnits.includes(u.code) ? "bg-amber-400" : "bg-slate-100"}`}>
+                  <button key={u.code} type="button" onClick={() => setAdminUnits(adminUnits.includes(u.code) ? adminUnits.filter((x) => x !== u.code) : [...adminUnits, u.code])} className={`rounded-lg px-3 py-1.5 text-sm ${adminUnits.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}>
                     {u.code}
                   </button>
                 ))}
@@ -367,6 +391,7 @@ type EmpEdit = {
   businessId: string;
   isManager: boolean;
   isAdmin: boolean;
+  managerBusinessIds: string[];
   aadhaar: string;
   requiresSales: boolean;
   start: string;
@@ -389,7 +414,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
 
   return (
     <div className="space-y-3">
-      <PageTitle right={<button onClick={back} className="text-sm text-slate-500 underline">Back</button>}>Employee</PageTitle>
+      <PageTitle right={<button onClick={back} className="text-sm italic text-ink/70 underline">Back</button>}>Employee</PageTitle>
       <Async state={emp}>
         {({ employee: e }) => {
           const p = pay.data?.pay;
@@ -403,6 +428,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
               businessId: e.businessId,
               isManager: e.roles.includes("manager"),
               isAdmin: e.roles.includes("admin"),
+              managerBusinessIds: e.managerBusinessIds ?? [],
               aadhaar: p?.aadhaarLast4 ?? "",
               requiresSales: e.requiresSalesEntry,
               start: e.shift.start,
@@ -410,7 +436,10 @@ export function EmployeeAdmin({ id }: { id: string }) {
             } satisfies EmpEdit);
           const b = bank ?? { holder: p?.bank?.accountHolder ?? "", number: p?.bank?.accountNumber ?? "", ifsc: p?.bank?.ifsc ?? "" };
           const managers = (team.data?.employees ?? []).filter(
-            (m) => m.businessId === f.businessId && m.roles.some((r) => r === "manager" || r === "admin") && m.employeeId !== e.employeeId,
+            (m) =>
+              m.employeeId !== e.employeeId &&
+              m.roles.some((r) => r === "manager" || r === "admin") &&
+              (m.businessId === f.businessId || (m.managerBusinessIds ?? []).includes(f.businessId) || m.adminBusinessIds.includes(f.businessId)),
           );
           return (
             <>
@@ -448,7 +477,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
                   )}
                   {e.status !== "exited" && (
                     <Btn kind="danger" onClick={() => setExit(true)} className="!px-3 !py-2">
-                      {e.status === "pending" ? "Delete / remove" : "Remove / record exit"}
+                      {e.status === "pending" ? "Delete / remove" : "Record exit"}
                     </Btn>
                   )}
                 </div>
@@ -457,7 +486,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
               <ErrorBox message={error} />
 
               <Card>
-                <h2 className="mb-2 font-semibold">Edit details</h2>
+                <h2 className="mb-2 font-semibold">Details</h2>
                 <p className="mb-2 text-xs text-slate-500">Change company, role, name, salary and more. A reason is required for every save.</p>
                 <div className="space-y-3">
                   <Field label="Name">
@@ -486,6 +515,30 @@ export function EmployeeAdmin({ id }: { id: string }) {
                       <label className="flex items-center gap-2">
                         <input type="checkbox" checked={f.isManager} onChange={(ev) => setEdit({ ...f, isManager: ev.target.checked })} /> Manager
                       </label>
+                      {f.isManager && (
+                        <div className="w-full">
+                          <div className="mb-1 text-xs text-slate-500">Also manager of</div>
+                          <div className="flex flex-wrap gap-2">
+                            {(units.data?.units ?? []).filter((u) => u.code !== f.businessId).map((u) => (
+                              <button
+                                key={u.code}
+                                type="button"
+                                onClick={() =>
+                                  setEdit({
+                                    ...f,
+                                    managerBusinessIds: f.managerBusinessIds.includes(u.code)
+                                      ? f.managerBusinessIds.filter((c) => c !== u.code)
+                                      : [...f.managerBusinessIds, u.code],
+                                  })
+                                }
+                                className={`rounded-lg px-3 py-1.5 text-sm ${f.managerBusinessIds.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}
+                              >
+                                {u.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {isSuper(me) && (
                         <label className="flex items-center gap-2">
                           <input type="checkbox" checked={f.isAdmin} onChange={(ev) => setEdit({ ...f, isAdmin: ev.target.checked })} /> Admin
@@ -536,6 +589,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
                           businessId: f.businessId,
                           managerId: f.managerId || null,
                           roles,
+                          managerBusinessIds: f.isManager ? f.managerBusinessIds : [],
                           shift: { start: f.start, end: f.end },
                           committedSalaryRupees: Number(f.salary || 0),
                           requiresSalesEntry: f.requiresSales,
@@ -608,7 +662,7 @@ function SuperAdminRoles({ employee, onSaved }: { employee: Employee; onSaved: (
       <h2 className="mb-2 font-semibold">Roles & access (Super Admin)</h2>
       <div className="mb-2 flex gap-2">
         {(["staff", "manager", "admin"] as Role[]).map((r) => (
-          <button key={r} type="button" onClick={() => toggleRole(r)} className={`rounded-lg px-3 py-1.5 text-sm ${roles.includes(r) ? "bg-amber-400" : "bg-slate-100"}`}>
+          <button key={r} type="button" onClick={() => toggleRole(r)} className={`rounded-lg px-3 py-1.5 text-sm ${roles.includes(r) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}>
             {r}
           </button>
         ))}
@@ -618,7 +672,7 @@ function SuperAdminRoles({ employee, onSaved }: { employee: Employee; onSaved: (
           <Field label="Units this Admin manages">
             <div className="flex flex-wrap gap-2">
               {units.data?.units.map((u) => (
-                <button key={u.code} type="button" onClick={() => toggle(adminUnits, setAdminUnits, u.code)} className={`rounded-lg px-3 py-1.5 text-sm ${adminUnits.includes(u.code) ? "bg-amber-400" : "bg-slate-100"}`}>
+                <button key={u.code} type="button" onClick={() => toggle(adminUnits, setAdminUnits, u.code)} className={`rounded-lg px-3 py-1.5 text-sm ${adminUnits.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}>
                   {u.code}
                 </button>
               ))}
@@ -627,7 +681,7 @@ function SuperAdminRoles({ employee, onSaved }: { employee: Employee; onSaved: (
           <Field label="May approve payroll for">
             <div className="flex flex-wrap gap-2">
               {units.data?.units.map((u) => (
-                <button key={u.code} type="button" onClick={() => toggle(approve, setApprove, u.code)} className={`rounded-lg px-3 py-1.5 text-sm ${approve.includes(u.code) ? "bg-amber-400" : "bg-slate-100"}`}>
+                <button key={u.code} type="button" onClick={() => toggle(approve, setApprove, u.code)} className={`rounded-lg px-3 py-1.5 text-sm ${approve.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}>
                   {u.code}
                 </button>
               ))}
@@ -714,6 +768,7 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
   const [start, setStart] = useState(unit.defaultShift.start);
   const [end, setEnd] = useState(unit.defaultShift.end);
   const [cats, setCats] = useState<SalesCategory[]>(unit.salesCategories);
+  const [salesStyle, setSalesStyle] = useState<SalesStyle>(salesStyleOf(unit));
   const [holidays, setHolidays] = useState(unit.holidays);
   const [reason, setReason] = useState("");
   const { busy, error, run } = useAction();
@@ -730,6 +785,7 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
         defaultShift: { start, end },
         ...(lat && lng ? { location: { lat: Number(lat), lng: Number(lng), radiusMeters: Number(radius) } } : {}),
         salesCategories: cats.map((c, i) => ({ ...c, order: i })),
+        salesStyle,
         holidays,
         reason,
       });
@@ -826,6 +882,14 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
             <Input type="time" value={end} onChange={(e) => setEnd(e.target.value)} />
           </Field>
         </div>
+
+        <Field label="What staff enter on sales">
+          <Select value={salesStyle} onChange={(e) => setSalesStyle(e.target.value as SalesStyle)}>
+            <option value="product">Product and value (mobiles)</option>
+            <option value="package">Package and price (gym)</option>
+            <option value="standard">Quantity and amount</option>
+          </Select>
+        </Field>
 
         <div>
           <div className="mb-1 text-xs font-medium text-slate-600">Sales categories</div>

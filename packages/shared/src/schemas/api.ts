@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { businessCodeSchema, salesCategorySchema, timeOfDaySchema } from "./businessUnit.js";
+import { businessCodeSchema, salesCategorySchema, salesStyleSchema, timeOfDaySchema } from "./businessUnit.js";
 import { slabSchema } from "../calc/incentive.js";
 import { MOBILE_REGEX } from "../calc/employee.js";
 
@@ -33,6 +33,7 @@ export const updateUnitInput = z.object({
     .optional(),
   defaultShift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }).optional(),
   salesCategories: z.array(salesCategorySchema).optional(),
+  salesStyle: salesStyleSchema.optional(),
   holidays: z.array(z.object({ date: dateStr, name: z.string().min(1) })).optional(),
   reason: z.string().min(1).optional(),
 });
@@ -63,6 +64,8 @@ export const createEmployeeInput = z.object({
   /** Only for Admins: units they administer. Super Admin only. */
   adminBusinessIds: z.array(businessCodeSchema).default([]),
   canApprovePayrollFor: z.array(businessCodeSchema).default([]),
+  /** Extra units this Manager runs. Home unit stays `businessId`. */
+  managerBusinessIds: z.array(businessCodeSchema).default([]),
 });
 
 export const updateEmployeeInput = z.object({
@@ -79,6 +82,7 @@ export const updateEmployeeInput = z.object({
   requiresSalesEntry: z.boolean().optional(),
   adminBusinessIds: z.array(businessCodeSchema).optional(),
   canApprovePayrollFor: z.array(businessCodeSchema).optional(),
+  managerBusinessIds: z.array(businessCodeSchema).optional(),
   reason: z.string().min(1, "A reason is required for changes"),
 });
 
@@ -137,6 +141,11 @@ export const salesCorrectionInput = z.object({
   values: z.record(z.string(), z.number().int().min(0)),
   quantities: z.record(z.string(), z.number().int().min(0)).default({}),
   reason: z.string().min(1, "A reason is required"),
+});
+
+/** Customer reviews / testimonials the staff member collected today. */
+export const reviewEntryInput = z.object({
+  count: z.number().int().min(0).max(200),
 });
 
 // ---- Leave ----

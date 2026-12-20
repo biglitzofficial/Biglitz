@@ -16,6 +16,7 @@ import { registerPayrollRoutes } from "./routes/payroll.js";
 import { registerDashboardRoutes } from "./routes/dashboard.js";
 import { registerAuditRoutes } from "./routes/audit.js";
 import { registerReportRoutes } from "./routes/reports.js";
+import { registerScoreboardRoutes } from "./routes/scoreboard.js";
 
 export { HttpError };
 
@@ -56,8 +57,8 @@ export function buildApp(ctx: AppContext): FastifyInstance {
 
   app.get("/api/me", { preHandler: guard(ctx, { allowMustChangePin: true }) }, async (req) => {
     const emp = req.actor.emp;
-    const pin = (await ctx.db.collection("authPins").doc(emp.employeeId).get()).data() as { mustChangePin: boolean } | undefined;
-    const unit = await getUnit(ctx, emp.businessId);
+    const [pinSnap, unit] = await Promise.all([ctx.db.collection("authPins").doc(emp.employeeId).get(), getUnit(ctx, emp.businessId)]);
+    const pin = pinSnap.data() as { mustChangePin: boolean } | undefined;
     return {
       employee: emp,
       mustChangePin: pin?.mustChangePin ?? false,
@@ -77,6 +78,7 @@ export function buildApp(ctx: AppContext): FastifyInstance {
   registerDashboardRoutes(app, ctx);
   registerAuditRoutes(app, ctx);
   registerReportRoutes(app, ctx);
+  registerScoreboardRoutes(app, ctx);
 
   return app;
 }

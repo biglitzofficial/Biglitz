@@ -17,6 +17,8 @@ export interface EmployeeDoc {
   requiresSalesEntry: boolean;
   adminBusinessIds: string[];
   canApprovePayrollFor: string[];
+  /** Extra units this Manager runs, besides `businessId`. Missing on older records. */
+  managerBusinessIds?: string[];
   createdAt: Timestamp;
 }
 
@@ -82,6 +84,14 @@ export interface LeaveDoc {
   decidedBy: string | null;
   decidedAt: Timestamp | null;
   decisionNote: string;
+}
+
+export interface ReviewDoc {
+  employeeId: string;
+  businessId: string;
+  dateIST: string;
+  /** Customer testimonials / reviews collected that day. */
+  count: number;
 }
 
 export interface DailySalesDoc {

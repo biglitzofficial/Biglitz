@@ -16,6 +16,10 @@ export const isAdminOf = (a: Actor, unit: string): boolean =>
 export const isAnyAdmin = (a: Actor): boolean => isSuperAdmin(a) || has(a, "admin");
 export const isManager = (a: Actor): boolean => has(a, "manager");
 
+/** Home unit, or an extra unit this person is marked to manage. */
+export const managesUnit = (a: Actor, unit: string): boolean =>
+  a.emp.businessId === unit || (a.emp.managerBusinessIds ?? []).includes(unit);
+
 /** Can this actor see/manage (non-money) data of `target` per the role hierarchy. */
 export function canManage(a: Actor, target: EmployeeDoc): boolean {
   if (isSuperAdmin(a)) return true;

@@ -57,6 +57,11 @@ export async function listScopedEmployees(ctx: AppContext, a: Actor, unit?: stri
     }
   }
   if (isManager(a)) add((await col.where("managerId", "==", a.id).get()).docs);
+  if (units !== null) {
+    for (const code of units) {
+      add((await col.where("managerBusinessIds", "array-contains", code).get()).docs);
+    }
+  }
   found.set(a.id, emp(a));
   let list = [...found.values()];
   if (unit) list = list.filter((e) => e.businessId === unit);
@@ -70,8 +75,17 @@ async function assertValidManager(ctx: AppContext, managerId: string | null, uni
   if (!m.roles.includes("manager") && !m.roles.includes("admin") && !m.roles.includes("superAdmin")) {
     throw badRequest("BAD_MANAGER", "The chosen person is not a Manager.");
   }
-  if (m.businessId !== unit && !m.adminBusinessIds.includes(unit) && !m.roles.includes("superAdmin")) {
-    throw badRequest("BAD_MANAGER", "The manager must belong to the same business unit.");
+  const extra = m.managerBusinessIds ?? [];
+  if (m.businessId !== unit && !extra.includes(unit) && !m.adminBusinessIds.includes(unit) && !m.roles.includes("superAdmin")) {
+    throw badRequest("BAD_MANAGER", "The manager must belong to this business unit, or be set as a manager of it.");
+  }
+}
+
+async function assertManagerUnits(ctx: AppContext, actor: Actor, ids: string[]): Promise<void> {
+  for (const code of ids) {
+    if (!isAdminOf(actor, code)) throw forbidden("You can only assign a manager to a unit you administer.");
+    const snap = await ctx.db.collection("businessUnits").doc(code).get();
+    if (!snap.exists) throw badRequest("BAD_UNIT", `Business unit ${code} does not exist.`);
   }
 }
 
@@ -91,6 +105,10 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
     const pinCheck = validatePin(input.tempPin, input.mobile);
     if (!pinCheck.ok) throw badRequest("WEAK_PIN", pinCheck.message);
     await assertValidManager(ctx, input.managerId, input.businessId);
+    if (input.managerBusinessIds.length) {
+      if (!input.roles.includes("manager")) throw badRequest("BAD_MANAGER", "Only a Manager can be given extra business units.");
+      await assertManagerUnits(ctx, a, input.managerBusinessIds);
+    }
     const pinHash = await bcrypt.hash(input.tempPin, ctx.bcryptCost);
 
     const unitRef = ctx.db.collection("businessUnits").doc(input.businessId);
@@ -122,6 +140,7 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
         requiresSalesEntry: input.requiresSalesEntry ?? hasCategories,
         adminBusinessIds: input.adminBusinessIds,
         canApprovePayrollFor: input.canApprovePayrollFor,
+        managerBusinessIds: input.roles.includes("manager") ? input.managerBusinessIds.filter((c) => c !== unit.code) : [],
         createdAt: Timestamp.fromDate(ctx.clock()),
       };
       const pay: EmployeePayDoc = {
@@ -191,6 +210,12 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
     }
     const unitForManager = rest.businessId ?? target.businessId;
     if (rest.managerId !== undefined) await assertValidManager(ctx, rest.managerId, unitForManager);
+    if (rest.managerBusinessIds) {
+      const roles = rest.roles ?? target.roles;
+      if (rest.managerBusinessIds.length && !roles.includes("manager")) throw badRequest("BAD_MANAGER", "Only a Manager can be given extra business units.");
+      await assertManagerUnits(ctx, a, rest.managerBusinessIds);
+      rest.managerBusinessIds = rest.managerBusinessIds.filter((c) => c !== unitForManager);
+    }
     const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
     const payRef = ctx.db.collection("employeePay").doc(target.employeeId);
     const empRef = ctx.db.collection("employees").doc(target.employeeId);

@@ -23,10 +23,11 @@ const FITO6_CATEGORIES: readonly CategoryDef[] = [
   ["Steam", "count"],
 ];
 
-const UNIT_DEFS: ReadonlyArray<{ code: string; name: string; categories: readonly CategoryDef[] }> = [
+const UNIT_DEFS: ReadonlyArray<{ code: string; name: string; salesStyle?: "product" | "package"; categories: readonly CategoryDef[] }> = [
   {
     code: "BM",
     name: "Boys Mobiles Head Office",
+    salesStyle: "product",
     categories: [
       ["New mobiles", "amount"],
       ["Second-hand mobiles", "amount"],
@@ -34,8 +35,8 @@ const UNIT_DEFS: ReadonlyArray<{ code: string; name: string; categories: readonl
       ["Service", "amount"],
     ],
   },
-  { code: "F6G1", name: "FITO6 Fitness Studio 1", categories: FITO6_CATEGORIES },
-  { code: "F6G2", name: "FITO6 Fitness Studio 2", categories: FITO6_CATEGORIES },
+  { code: "F6G1", name: "FITO6 Fitness Studio 1", salesStyle: "package", categories: FITO6_CATEGORIES },
+  { code: "F6G2", name: "FITO6 Fitness Studio 2", salesStyle: "package", categories: FITO6_CATEGORIES },
   {
     code: "GZ",
     name: "Gyroz Studio",
@@ -67,6 +68,7 @@ export const SEED_BUSINESS_UNITS: BusinessUnit[] = UNIT_DEFS.map((u) => ({
   location: null,
   defaultShift: { start: "09:30", end: "22:00" },
   salesCategories: categories(u.categories),
+  ...(u.salesStyle ? { salesStyle: u.salesStyle } : {}),
   holidays: [],
   idCounter: 0,
   admins: [],

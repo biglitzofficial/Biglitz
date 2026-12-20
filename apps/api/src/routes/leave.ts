@@ -76,13 +76,13 @@ export function registerLeaveRoutes(app: FastifyInstance, ctx: AppContext): void
   // Approver view: requests of people in scope (never the approver's own).
   app.get("/api/leave/pending", pre, async (req) => {
     const team = (await listScopedEmployees(ctx, req.actor)).filter((e) => e.employeeId !== req.actor.id);
+    const names = new Map(team.map((e) => [e.employeeId, e.name]));
+    const snaps = await ctx.db.collection("leaveRequests").where("status", "==", "pending").get();
     const out: Array<ReturnType<typeof serialize> & { id: string; employeeName: string }> = [];
-    for (const e of team) {
-      const snaps = await ctx.db.collection("leaveRequests").where("employeeId", "==", e.employeeId).get();
-      for (const d of snaps.docs) {
-        const doc = d.data() as LeaveDoc;
-        if (doc.status === "pending") out.push({ id: d.id, employeeName: e.name, ...serialize(doc) });
-      }
+    for (const d of snaps.docs) {
+      const doc = d.data() as LeaveDoc;
+      const employeeName = names.get(doc.employeeId);
+      if (employeeName) out.push({ id: d.id, employeeName, ...serialize(doc) });
     }
     return { requests: out.sort((x, y) => (x.dateIST < y.dateIST ? -1 : 1)) };
   });

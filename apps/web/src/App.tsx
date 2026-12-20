@@ -1,6 +1,5 @@
 import { AuthProvider, isAdminish, isManagerish, isSuper, useAuth, useMe } from "./auth";
 import { go, useRoute } from "./router";
-import { Spinner } from "./ui";
 import { ChangePin, Login } from "./screens/Login";
 import { Home } from "./screens/Home";
 import { Punch } from "./screens/Punch";
@@ -104,21 +103,24 @@ function Shell() {
   const hideNav = a === "punch";
   const side = sideFor(me);
   return (
-    <div className={`min-h-screen bg-slate-100 pb-20 ${adm ? "md:pb-0" : ""}`}>
-      <header className="sticky top-0 z-20 bg-slate-900 px-4 py-3 text-white">
-        <div className={`mx-auto flex max-w-xl items-center justify-between ${adm ? "md:max-w-none" : "md:max-w-3xl"}`}>
-          <button type="button" onClick={() => go("/")} className="font-bold text-amber-400">
-            Biglitz Team
+    <div className={`min-h-screen ${hideNav ? "pb-6" : "pb-24"} ${adm ? "md:pb-0" : ""}`}>
+      <div className="bg-brand px-4 py-2 text-center text-xs font-semibold text-white">Biglitz Team · everyday work, one place</div>
+      <header className="sticky top-0 z-20 border-b border-ink/10 bg-white px-4 py-3 text-ink">
+        <div className={`mx-auto flex max-w-xl items-center justify-between gap-3 ${adm ? "md:max-w-none" : "md:max-w-3xl"}`}>
+          <button type="button" onClick={() => go("/")} className="flex items-center gap-2.5">
+            <span className="grid h-11 w-11 place-items-center rounded-full bg-sun text-base font-bold text-ink ring-2 ring-ink">B</span>
+            <span className="text-lg font-bold tracking-tight text-ink">Biglitz Team</span>
           </button>
-          <span className="text-xs text-slate-300">
+          <span className="truncate rounded-full border-2 border-ink bg-white px-3 py-1.5 text-xs font-semibold text-ink">
             {me.employee.name} · {me.unit.code}
           </span>
         </div>
       </header>
       <div className={adm ? "md:flex" : ""}>
         {adm && (
-          <aside className="hidden min-h-[calc(100vh-3rem)] w-56 shrink-0 border-r bg-white md:block">
-            <nav className="sticky top-12 space-y-1 p-3">
+          <aside className="hidden min-h-[calc(100vh-4.25rem)] w-64 shrink-0 border-r border-ink/10 bg-white shadow-[8px_0_30px_-24px_rgba(11,31,58,0.45)] md:block">
+            <nav className="sticky top-[4.25rem] space-y-1 p-4">
+              <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-ink/40">Menu</p>
               {side.map((n) => {
                 const active = n.match === "" ? key === "" : key === n.match || key.startsWith(`${n.match}/`);
                 return (
@@ -126,9 +128,9 @@ function Shell() {
                     key={n.path}
                     type="button"
                     onClick={() => go(n.path)}
-                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm ${active ? "bg-amber-100 font-semibold text-amber-800" : "text-slate-700 hover:bg-slate-100"}`}
+                    className={`flex w-full items-center gap-3 rounded-2xl border-2 px-3 py-2.5 text-left text-sm font-medium ${active ? "border-ink bg-brand font-semibold text-white" : "border-transparent text-ink/80 hover:border-ink hover:bg-sun/40"}`}
                   >
-                    <span>{n.icon}</span>
+                    <span className={`grid h-7 w-7 place-items-center rounded-lg text-sm ${active ? "bg-white/20" : "bg-sun"}`}>{n.icon}</span>
                     {n.label}
                   </button>
                 );
@@ -136,18 +138,18 @@ function Shell() {
             </nav>
           </aside>
         )}
-        <main key={key} className={`mx-auto w-full max-w-xl p-4 ${adm ? "md:mx-0 md:max-w-6xl md:p-6" : "md:max-w-3xl"}`}>
+        <main key={key} className={`mx-auto w-full max-w-xl p-4 ${adm ? "md:mx-0 md:max-w-6xl md:p-8" : "md:max-w-3xl"}`}>
           {screen}
         </main>
       </div>
       {!hideNav && (
-        <nav className={`fixed inset-x-0 bottom-0 z-10 border-t bg-white pb-[env(safe-area-inset-bottom)] ${adm ? "md:hidden" : ""}`}>
+        <nav className={`fixed inset-x-0 bottom-0 z-10 border-t border-ink/10 bg-white pb-[env(safe-area-inset-bottom)] ${adm ? "md:hidden" : ""}`}>
           <div className="mx-auto flex max-w-xl">
             {nav.map((n) => {
               const active = n.match === "" ? key === "" : key === n.match || key.startsWith(`${n.match}/`);
               return (
-                <button key={n.label} type="button" onClick={() => go(n.path)} className={`flex flex-1 flex-col items-center py-2 text-xs ${active ? "font-semibold text-amber-600" : "text-slate-500"}`}>
-                  <span className="text-lg leading-none">{n.icon}</span>
+                <button key={n.label} type="button" onClick={() => go(n.path)} className={`flex flex-1 flex-col items-center gap-1 py-2 text-[10px] font-semibold uppercase tracking-wide ${active ? "text-brand" : "text-ink/70"}`}>
+                  <span className={`grid h-8 w-8 place-items-center rounded-full text-base leading-none ${active ? "bg-brand text-white" : ""}`}>{n.icon}</span>
                   {n.label}
                 </button>
               );
@@ -161,7 +163,18 @@ function Shell() {
 
 function Gate() {
   const { me, ready } = useAuth();
-  if (!ready) return <Spinner label="Starting…" />;
+  if (!ready) {
+    return (
+      <div className="min-h-screen bg-canvas">
+        <header className="border-b border-ink/5 bg-white px-4 py-3">
+          <span className="flex items-center gap-2.5 text-base font-bold tracking-tight text-ink">
+            <span className="grid h-9 w-9 place-items-center rounded-xl bg-sun text-sm font-black">B</span>
+            Biglitz Team
+          </span>
+        </header>
+      </div>
+    );
+  }
   if (!me) return <Login />;
   if (me.mustChangePin) return <ChangePin forced />;
   return <Shell />;

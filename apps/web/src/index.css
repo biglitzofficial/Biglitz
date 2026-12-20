@@ -1,7 +1,117 @@
 @import "tailwindcss";
 
+@theme {
+  --font-sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --color-brand: #00a3e8;
+  --color-brand-dark: #0084c4;
+  --color-sun: #ffe14a;
+  --color-ink: #0b1f3a;
+  --color-canvas: #ffe14a;
+}
+
 html,
 body,
 #root {
   min-height: 100%;
+  background-color: #ffe14a;
+  background-image: linear-gradient(115deg, #ffe14a 0%, #d6ef6a 42%, #6fce57 100%);
+  background-attachment: fixed;
+  color: #0b1f3a;
+  font-family: "Outfit", ui-sans-serif, system-ui, sans-serif;
+}
+
+@keyframes motivate-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes motivate-shine {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
+  }
+}
+
+.poster {
+  border-radius: 28px;
+  background:
+    radial-gradient(90% 60% at 100% 0%, rgba(0, 163, 232, 0.45), transparent 55%),
+    linear-gradient(180deg, #12325c 0%, #0b1f3a 70%);
+  color: #fff;
+  padding: 18px 16px 16px;
+  box-shadow: 0 16px 36px rgba(11, 31, 58, 0.28);
+}
+
+.poster-stat {
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.08);
+  padding: 10px 8px;
+  text-align: center;
+}
+
+.poster-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border-left: 6px solid var(--bar, #00a3e8);
+  padding: 10px 12px;
+}
+
+.poster-track {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.poster-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bar, #00a3e8);
+}
+
+.poster-ring {
+  width: 112px;
+  height: 112px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 32px rgba(0, 163, 232, 0.35);
+}
+
+.poster-ring-hole {
+  width: 84px;
+  height: 84px;
+  border-radius: 999px;
+  background: #0b1f3a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.motivate-fill {
+  transform-origin: left center;
+  background-image: linear-gradient(90deg, #0084c4 0%, #7ad4ff 45%, #00a3e8 80%);
+  background-size: 200% 100%;
+  animation:
+    motivate-grow 1.15s cubic-bezier(0.2, 0.8, 0.2, 1) both,
+    motivate-shine 2.2s linear 1.15s infinite;
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #0b1f3a;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset;
+  transition: background-color 9999s ease-out;
 }

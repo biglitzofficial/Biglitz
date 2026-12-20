@@ -1,6 +1,6 @@
 // Minimal service worker: makes the app installable and caches the app shell.
 // API/Firestore calls are never cached (data must always be live; punches are never queued offline).
-const CACHE = "biglitz-shell-v2";
+const CACHE = "biglitz-shell-v18";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (event) => {
@@ -21,6 +21,8 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== "GET" || url.origin !== self.location.origin) return;
+  // iOS home-screen apps go blank if the service worker caches scripts. Let the browser load those itself.
+  if (req.destination === "script" || req.destination === "style" || url.pathname.startsWith("/assets/")) return;
   if (req.mode === "navigate") {
     // Network first so a new deploy is picked up; fall back to the cached shell.
     event.respondWith(fetch(req).catch(() => caches.match("/")));

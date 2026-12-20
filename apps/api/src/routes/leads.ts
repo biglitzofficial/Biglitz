@@ -41,7 +41,7 @@ async function canTouchLead(ctx: AppContext, a: Actor, lead: LeadDoc): Promise<b
     return owner.exists && canManage(a, owner.data() as EmployeeDoc);
   }
   // Unassigned leads are visible to Managers of that unit.
-  return !lead.assigneeId && isManager(a) && a.emp.businessId === lead.businessId;
+  return !lead.assigneeId && isManager(a) && (a.emp.businessId === lead.businessId || (a.emp.managerBusinessIds ?? []).includes(lead.businessId));
 }
 
 async function scopedLeads(ctx: AppContext, a: Actor, employeeId?: string): Promise<Array<LeadDoc & { id: string }>> {
@@ -49,16 +49,16 @@ async function scopedLeads(ctx: AppContext, a: Actor, employeeId?: string): Prom
     ? [await getEmployee(ctx, employeeId)]
     : (await listScopedEmployees(ctx, a));
   const allowed = team.filter((e) => e.employeeId === a.id || canManage(a, e));
+  const ids = new Set(allowed.map((e) => e.employeeId));
+  const units = [...new Set(allowed.map((e) => e.businessId))];
+  const seeUnassigned = !employeeId && (isManager(a) || isAnyAdmin(a));
+  const snaps = await Promise.all(units.map((u) => ctx.db.collection("leads").where("businessId", "==", u).get()));
   const out: Array<LeadDoc & { id: string }> = [];
-  for (const e of allowed) {
-    const snaps = await ctx.db.collection("leads").where("assigneeId", "==", e.employeeId).get();
-    snaps.docs.forEach((d) => out.push({ id: d.id, ...(d.data() as LeadDoc) }));
-  }
-  if (!employeeId && (isManager(a) || isAnyAdmin(a))) {
-    const units = new Set(allowed.map((e) => e.businessId));
-    for (const u of units) {
-      const snaps = await ctx.db.collection("leads").where("businessId", "==", u).where("assigneeId", "==", null).get();
-      snaps.docs.forEach((d) => out.push({ id: d.id, ...(d.data() as LeadDoc) }));
+  for (const snap of snaps) {
+    for (const d of snap.docs) {
+      const lead = d.data() as LeadDoc;
+      if (lead.assigneeId && ids.has(lead.assigneeId)) out.push({ id: d.id, ...lead });
+      else if (!lead.assigneeId && seeUnassigned) out.push({ id: d.id, ...lead });
     }
   }
   return out;
@@ -245,7 +245,9 @@ export function registerLeadRoutes(app: FastifyInstance, ctx: AppContext): void 
 
   // ---- Round-robin pools (Manager/Admin) ----
   async function assertPoolAccess(a: Actor, unit: string, staff: string[]): Promise<void> {
-    if (!isAdminOf(a, unit) && !(isManager(a) && a.emp.businessId === unit)) throw forbidden("You cannot manage pools for that business unit.");
+    if (!isAdminOf(a, unit) && !(isManager(a) && (a.emp.businessId === unit || (a.emp.managerBusinessIds ?? []).includes(unit)))) {
+      throw forbidden("You cannot manage pools for that business unit.");
+    }
     for (const id of staff) {
       const e = await getEmployee(ctx, id);
       if (e.businessId !== unit) throw badRequest("BAD_STAFF", `${id} does not belong to ${unit}.`);
@@ -282,7 +284,7 @@ export function registerLeadRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!isManager(a) && !isAnyAdmin(a)) throw forbidden();
     const units = isSuperAdmin(a)
       ? new Set((await ctx.db.collection("businessUnits").get()).docs.map((d) => d.id))
-      : new Set([a.emp.businessId, ...a.emp.adminBusinessIds]);
+      : new Set([a.emp.businessId, ...(a.emp.managerBusinessIds ?? []), ...a.emp.adminBusinessIds]);
     const out: Array<PoolDoc & { id: string }> = [];
     for (const u of units) {
       const snaps = await ctx.db.collection("leadPools").where("businessId", "==", u).get();

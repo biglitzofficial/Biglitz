@@ -153,16 +153,31 @@ export function registerTaskRoutes(app: FastifyInstance, ctx: AppContext): void 
     const now = ctx.clock();
     const today = dateIST(now);
     const team = (await listScopedEmployees(ctx, req.actor)).filter((e) => e.employeeId !== req.actor.id && e.status === "active");
-    const members = [];
+    const units = [...new Set(team.map((e) => e.businessId))];
+    const [taskGroups, attSnaps] = await Promise.all([
+      Promise.all(units.map((u) => ctx.db.collection("tasks").where("businessId", "==", u).get())),
+      team.length ? ctx.db.getAll(...team.map((e) => ctx.db.collection("attendance").doc(attendanceId(e.employeeId, today)))) : Promise.resolve([]),
+    ]);
+    const byAssignee = new Map<string, TaskDoc[]>();
+    for (const snap of taskGroups) {
+      for (const d of snap.docs) {
+        const t = d.data() as TaskDoc;
+        if (t.isTemplate) continue;
+        const arr = byAssignee.get(t.assigneeId) ?? [];
+        arr.push(t);
+        byAssignee.set(t.assigneeId, arr);
+      }
+    }
+    const members: Array<{ employeeId: string; name: string } & ReturnType<typeof summarizeTasks>> = [];
     const noTaskNow: Array<{ employeeId: string; name: string }> = [];
-    for (const e of team) {
-      const tasks = await tasksOf(ctx, e.employeeId);
-      const att = await ctx.db.collection("attendance").doc(attendanceId(e.employeeId, today)).get();
-      const a = att.exists ? (att.data() as AttendanceDoc) : null;
+    team.forEach((e, i) => {
+      const tasks = byAssignee.get(e.employeeId) ?? [];
+      const att = attSnaps[i];
+      const a = att?.exists ? (att.data() as AttendanceDoc) : null;
       const punchedIn = !!a?.punchInAt && !a.punchOutAt;
       members.push({ employeeId: e.employeeId, name: e.name, ...summarizeTasks(tasks, now) });
       if (punchedIn && !tasks.some((t) => t.status === "todo")) noTaskNow.push({ employeeId: e.employeeId, name: e.name });
-    }
+    });
     return { members, noTaskNow };
   });
 }

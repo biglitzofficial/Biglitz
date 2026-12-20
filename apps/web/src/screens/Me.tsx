@@ -211,7 +211,7 @@ export function Achievements() {
             <div className="mb-2 text-xs text-slate-500">{monthLabel(d.month)}</div>
             <ol className="space-y-1">
               {d.entries.map((e) => (
-                <li key={e.employeeId} className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-sm ${e.employeeId === me.employee.employeeId ? "bg-amber-100 font-semibold" : ""}`}>
+                <li key={e.employeeId} className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-sm ${e.employeeId === me.employee.employeeId ? "bg-ink font-semibold text-sun" : ""}`}>
                   <span>
                     #{e.rank} {e.name}
                   </span>
