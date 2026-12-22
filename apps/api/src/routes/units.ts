@@ -3,7 +3,7 @@ import { businessUnitSchema, createUnitInput, salesStyleOf, updateUnitInput, typ
 import type { AppContext } from "../context.js";
 import { adminUnits, isAdminOf, isSuperAdmin, managesUnit, requireSuperAdmin } from "../access.js";
 import { audit } from "../audit.js";
-import { conflict, forbidden, notFound } from "../http.js";
+import { badRequest, conflict, forbidden, notFound } from "../http.js";
 import { guard } from "./guard.js";
 
 export async function getUnit(ctx: AppContext, code: string): Promise<BusinessUnit> {
@@ -36,6 +36,13 @@ export function registerUnitRoutes(app: FastifyInstance, ctx: AppContext): void 
   app.post("/api/units", pre, async (req) => {
     requireSuperAdmin(req.actor);
     const input = createUnitInput.parse(req.body);
+    const parentCode = input.parentCode ?? null;
+    if (parentCode) {
+      if (parentCode !== "BM") throw badRequest("BAD_PARENT", "Only Boys Mobiles can have franchise children for now.");
+      const parent = await getUnit(ctx, parentCode);
+      if (parent.parentCode) throw badRequest("BAD_PARENT", "A franchise cannot be a parent.");
+    }
+    const businessKind = parentCode ? "boysMobiles" : input.businessKind;
     const unit: BusinessUnit = businessUnitSchema.parse({
       name: input.name,
       code: input.code,
@@ -43,14 +50,20 @@ export function registerUnitRoutes(app: FastifyInstance, ctx: AppContext): void 
       location: null,
       defaultShift: input.defaultShift ?? { start: "09:30", end: "22:00" },
       salesCategories: [],
-      salesStyle: salesStyleOf({ name: input.name, code: input.code }),
+      salesStyle: parentCode ? "product" : salesStyleOf({ name: input.name, code: input.code }),
+      businessKind,
+      businessKindOther: businessKind === "other" ? (input.businessKindOther ?? input.name) : null,
       holidays: [],
       idCounter: 0,
       admins: [],
+      parentCode,
     });
     const ref = ctx.db.collection("businessUnits").doc(unit.code);
     await ctx.db.runTransaction(async (tx) => {
       if ((await tx.get(ref)).exists) throw conflict("UNIT_EXISTS", `Business code ${unit.code} is already in use.`);
+      if (parentCode && !(await tx.get(ctx.db.collection("businessUnits").doc(parentCode))).exists) {
+        throw badRequest("BAD_PARENT", "The parent business unit does not exist.");
+      }
       tx.set(ref, unit);
       await audit(ctx, { actorId: req.actor.id, action: "unit.create", entity: "businessUnits", entityId: unit.code, before: null, after: unit }, tx);
     });

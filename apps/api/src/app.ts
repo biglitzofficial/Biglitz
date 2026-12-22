@@ -24,8 +24,19 @@ export function buildApp(ctx: AppContext): FastifyInstance {
   const env = ctx.env;
   const app = Fastify({ logger: env.NODE_ENV !== "test" });
 
+  const allowedOrigins = new Set([
+    env.WEB_ORIGIN,
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "https://localhost",
+    "http://localhost",
+    "capacitor://localhost",
+    "ionic://localhost",
+  ]);
+
   app.addHook("onRequest", async (req, reply) => {
-    reply.header("Access-Control-Allow-Origin", env.WEB_ORIGIN);
+    const origin = req.headers.origin;
+    reply.header("Access-Control-Allow-Origin", origin && allowedOrigins.has(origin) ? origin : env.WEB_ORIGIN);
     reply.header("Access-Control-Allow-Headers", "Authorization, Content-Type");
     reply.header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
     reply.header("Vary", "Origin");

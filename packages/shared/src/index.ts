@@ -3,6 +3,7 @@ export * from "./calc/time.js";
 export * from "./calc/geo.js";
 export * from "./calc/employee.js";
 export * from "./calc/attendance.js";
+export * from "./calc/gym.js";
 export * from "./calc/leave.js";
 export * from "./calc/salary.js";
 export * from "./calc/incentive.js";

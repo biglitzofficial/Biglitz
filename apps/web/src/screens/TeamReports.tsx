@@ -96,7 +96,7 @@ export function TeamReports() {
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-white/55">Present</div>
                   </div>
                   <div className="poster-stat">
-                    <div className="text-2xl font-bold text-sun">{u.late}</div>
+                    <div className="text-2xl font-bold text-accent">{u.late}</div>
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-white/55">Late</div>
                   </div>
                   <div className="poster-stat">
@@ -104,7 +104,7 @@ export function TeamReports() {
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-white/55">Absent</div>
                   </div>
                 </div>
-                <div className="mt-4 rounded-2xl bg-white/8 px-3 py-3">
+                <div className="mt-4 rounded-2xl bg-surface/8 px-3 py-3">
                   <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/50">Who came first</div>
                   <div className="mt-1 text-lg font-bold">{u.first ? u.first.name : "Nobody yet"}</div>
                   <div className="text-sm text-[#7ad4ff]">{u.first ? timeIST(u.first.punchInAt) : "Waiting for the first punch"}</div>

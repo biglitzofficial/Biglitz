@@ -54,7 +54,7 @@ export function Leave() {
               <Input type="date" min={todayIST()} value={d} onChange={(e) => setDate(i, e.target.value)} />
             </Field>
           ))}
-          <button type="button" className="text-sm text-sky-700 underline" onClick={() => setDates([...dates, ""])}>
+          <button type="button" className="text-sm text-brand underline" onClick={() => setDates([...dates, ""])}>
             + Add another date
           </button>
           <Field label="Type">
@@ -81,7 +81,7 @@ export function Leave() {
         {(d) => (
           <div className="space-y-2">
             <h2 className="font-semibold">My requests</h2>
-            {d.requests.length === 0 && <p className="text-sm text-slate-500">No leave requests yet.</p>}
+            {d.requests.length === 0 && <p className="text-sm text-muted">No leave requests yet.</p>}
             {d.requests.map((r) => (
               <Card key={r.id}>
                 <div className="flex items-center justify-between">
@@ -89,7 +89,7 @@ export function Leave() {
                     <div className="font-medium">
                       {prettyDate(r.dateIST)} · {r.type === "half" ? "Half day" : "Full day"}
                     </div>
-                    <div className="text-sm text-slate-600">{r.reason}</div>
+                    <div className="text-sm text-muted">{r.reason}</div>
                   </div>
                   <div className="text-right">
                     <Badge tone={LEAVE_TONE[r.status]}>{r.status}</Badge>
@@ -121,17 +121,17 @@ export function Payslips() {
       <Async state={list}>
         {(d) => (
           <>
-            {d.payslips.length === 0 && <p className="p-4 text-center text-sm text-slate-500">Your first payslip appears after your first payroll is approved.</p>}
+            {d.payslips.length === 0 && <p className="p-4 text-center text-sm text-muted">Your first payslip appears after your first payroll is approved.</p>}
             {d.payslips.map((p) => (
               <Card key={p.month} onClick={() => void open(p.month)}>
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="font-medium">{monthLabel(p.month)}</div>
-                    <div className="text-sm text-slate-600">
+                    <div className="text-sm text-muted">
                       Salary {inr(p.netSalaryPaise)} · Incentive {inr(p.incentivePaise)}
                     </div>
                   </div>
-                  <span className="text-sm text-sky-700">Open PDF</span>
+                  <span className="text-sm text-brand">Open PDF</span>
                 </div>
               </Card>
             ))}
@@ -175,16 +175,16 @@ export function Achievements() {
         {({ score: s }) =>
           s ? (
             <Card>
-              <div className="text-xs text-slate-500">Discipline Score</div>
+              <div className="text-xs text-muted">Discipline Score</div>
               <div className="text-3xl font-bold">{s.score}</div>
-              <div className="text-sm text-slate-600">
+              <div className="text-sm text-muted">
                 Attendance {s.attendancePct}% · Punctuality {s.punctualityPct}% · Streak {s.streak}
               </div>
               <div className="mt-1 text-sm">
                 Rank #{s.rank} in your unit · #{s.rankAll} overall
               </div>
               <div className="mt-2 flex flex-wrap gap-1">
-                {s.badges.length === 0 && <span className="text-sm text-slate-500">No badges yet. Keep going!</span>}
+                {s.badges.length === 0 && <span className="text-sm text-muted">No badges yet. Keep going!</span>}
                 {s.badges.map((b) => (
                   <Badge key={b} tone="amber">
                     {BADGE_LABEL[b] ?? b}
@@ -208,17 +208,17 @@ export function Achievements() {
       <Async state={board}>
         {(d) => (
           <Card>
-            <div className="mb-2 text-xs text-slate-500">{monthLabel(d.month)}</div>
+            <div className="mb-2 text-xs text-muted">{monthLabel(d.month)}</div>
             <ol className="space-y-1">
               {d.entries.map((e) => (
-                <li key={e.employeeId} className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-sm ${e.employeeId === me.employee.employeeId ? "bg-ink font-semibold text-sun" : ""}`}>
+                <li key={e.employeeId} className={`flex items-center justify-between rounded-lg px-2 py-1.5 text-sm ${e.employeeId === me.employee.employeeId ? "bg-brand font-semibold text-white" : ""}`}>
                   <span>
                     #{e.rank} {e.name}
                   </span>
                   <span>{e.score}</span>
                 </li>
               ))}
-              {d.entries.length === 0 && <li className="text-sm text-slate-500">No ranking yet.</li>}
+              {d.entries.length === 0 && <li className="text-sm text-muted">No ranking yet.</li>}
             </ol>
           </Card>
         )}
@@ -254,14 +254,21 @@ export function Profile() {
       <PageTitle>Profile</PageTitle>
       <Card>
         <div className="text-lg font-semibold">{e.name}</div>
-        <div className="text-sm text-slate-600">
+        <div className="text-sm text-muted">
           {e.employeeId} · {e.designation || e.roles.join(", ")}
         </div>
-        <div className="text-sm text-slate-600">
-          {me.unit.name} · Shift {e.shift.start}–{e.shift.end}
+        <div className="text-sm text-muted">
+          {me.unit.name} ·{" "}
+          {e.gymShiftPattern
+            ? e.gymShiftPattern === "morning"
+              ? `Morning ${e.gymShifts?.morning.start ?? e.shift.start}–${e.gymShifts?.morning.end ?? e.shift.end}`
+              : e.gymShiftPattern === "evening"
+                ? `Evening ${e.gymShifts?.evening.start ?? e.shift.start}–${e.gymShifts?.evening.end ?? e.shift.end}`
+                : `Morning ${e.gymShifts?.morning.start ?? "06:00"}–${e.gymShifts?.morning.end ?? "10:00"} · Evening ${e.gymShifts?.evening.start ?? "17:00"}–${e.gymShifts?.evening.end ?? "22:00"}`
+            : `Shift ${e.shift.start}–${e.shift.end}`}
         </div>
-        <div className="text-sm text-slate-600">Mobile {e.mobile}</div>
-        <div className="text-sm text-slate-600">Joined {prettyDate(e.joiningDate)}</div>
+        <div className="text-sm text-muted">Mobile {e.mobile}</div>
+        <div className="text-sm text-muted">Joined {prettyDate(e.joiningDate)}</div>
       </Card>
       <Card>
         <h2 className="mb-2 font-semibold">Change PIN</h2>

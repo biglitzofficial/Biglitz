@@ -85,7 +85,7 @@ export function MapPicker({ lat, lng, radius, onPick }: { lat: number | null; ln
   return (
     <div
       ref={box}
-      className="relative h-72 w-full cursor-grab touch-none overflow-hidden rounded-xl bg-[#e7e2d4] ring-1 ring-ink/10 active:cursor-grabbing"
+      className="relative h-72 w-full cursor-grab touch-none overflow-hidden rounded-xl bg-[#e7e2d4] ring-1 ring-line active:cursor-grabbing"
       onPointerDown={(e) => {
         const pinHit = (e.target as HTMLElement).dataset.pin === "1";
         drag.current = { x: e.clientX, y: e.clientY, lat: view.lat, lng: view.lng, moved: false, pin: pinHit };
@@ -124,9 +124,9 @@ export function MapPicker({ lat, lng, radius, onPick }: { lat: number | null; ln
         </div>
       )}
       {pin && (
-        <button type="button" data-pin="1" aria-label="Drag the pin" className="absolute z-10 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-ink bg-sun shadow" style={{ left: pin.left, top: pin.top }} />
+        <button type="button" data-pin="1" aria-label="Drag the pin" className="absolute z-10 h-5 w-5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-ink bg-accent shadow" style={{ left: pin.left, top: pin.top }} />
       )}
-      <div className="pointer-events-none absolute bottom-1 right-1 rounded bg-white/80 px-1 text-[10px] text-ink/60">© OpenStreetMap</div>
+      <div className="pointer-events-none absolute bottom-1 right-1 rounded bg-surface/80 px-1 text-[10px] text-ink/60">© OpenStreetMap</div>
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { GYM_DEFAULT_EVENING, GYM_DEFAULT_MORNING, isGymUnit } from "@biglitz/shared";
 import { get, post, put } from "../lib/api";
 import { inr, monthIST, monthLabel, prettyDate, shiftMonth, timeIST, todayIST } from "../lib/format";
 import type { BusinessUnit, Employee, LeaderRow, LeaveRequest, Slab, TodayRow } from "../lib/types";
@@ -38,7 +39,7 @@ export function UnitPicker({ value, onChange }: { value: string; onChange: (v: s
         <option value="">All my units</option>
         {units.data?.units.map((u) => (
           <option key={u.code} value={u.code}>
-            {u.name}
+            {u.name} ({u.code})
           </option>
         ))}
       </Select>
@@ -86,7 +87,7 @@ function TeamToday() {
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="font-medium">{r.name}</div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-muted">
                           {r.punchedIn ? `In ${timeIST(r.punchInAt)}${r.punchedOut ? " · out" : ""}` : "Not punched in"}
                           {r.requiresSales && !r.salesReported ? " · sales pending" : ""}
                         </div>
@@ -98,7 +99,7 @@ function TeamToday() {
                     </div>
                   </Card>
                 ))}
-                {rows.length === 0 && <p className="p-4 text-center text-sm text-slate-500">Nobody here.</p>}
+                {rows.length === 0 && <p className="p-4 text-center text-sm text-muted">Nobody here.</p>}
               </div>
             </div>
           );
@@ -133,7 +134,7 @@ function TeamPeople() {
                   <div className="flex items-center justify-between gap-2">
                     <div>
                       <div className="font-medium">{e.name}</div>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-muted">
                         {e.designation} · {e.employeeId} · {e.businessId}
                         {e.status === "pending" ? " · pending" : ""}
                       </div>
@@ -142,7 +143,7 @@ function TeamPeople() {
                   </div>
                 </Card>
               ))}
-              {list.length === 0 && <p className="p-4 text-center text-sm text-slate-500">No one on your team yet.</p>}
+              {list.length === 0 && <p className="p-4 text-center text-sm text-muted">No one on your team yet.</p>}
             </div>
           );
         }}
@@ -182,7 +183,7 @@ function TeamTasks() {
               <Card key={m.employeeId} onClick={() => go(`/team/emp/${m.employeeId}?tab=tasks`)}>
                 <div className="flex items-center justify-between">
                   <div className="font-medium">{m.name}</div>
-                  <div className="text-sm text-slate-600">
+                  <div className="text-sm text-muted">
                     Today {m.todayDone}/{m.todayTotal} · Pending {m.pending} · <span className={m.overdue ? "font-semibold text-red-600" : ""}>Overdue {m.overdue}</span> · Month done {m.completedThisMonth}
                   </div>
                 </div>
@@ -279,7 +280,7 @@ function TeamSales() {
                     <div className="overflow-x-auto">
                       <table className="w-full border-collapse text-sm">
                         <thead>
-                          <tr className="border-b-2 border-ink text-[11px] uppercase tracking-[0.12em] text-ink/50">
+                          <tr className="border-b border-line text-[11px] uppercase tracking-[0.12em] text-ink/50">
                             <th className="py-1 pr-2 text-left font-semibold">Item</th>
                             <th className="px-2 py-1 text-right font-semibold">Quantity</th>
                             <th className="py-1 pl-2 text-right font-semibold">Price</th>
@@ -291,7 +292,7 @@ function TeamSales() {
                             const isCount = c?.type === "count";
                             const qty = isCount ? v : (s.byUnitQty?.[u]?.[cid] ?? 0);
                             return (
-                              <tr key={cid} className="border-b border-ink/10">
+                              <tr key={cid} className="border-b border-line hover:bg-brand/5">
                                 <td className="py-1.5 pr-2">{c?.name ?? cid}</td>
                                 <td className="px-2 py-1.5 text-right font-semibold">{qty}</td>
                                 <td className="py-1.5 pl-2 text-right font-semibold">{isCount || !c ? "—" : showValue(c, v)}</td>
@@ -299,7 +300,7 @@ function TeamSales() {
                             );
                           })}
                           {amountRows.length > 0 && (
-                            <tr className="border-t-2 border-ink">
+                            <tr className="border-t border-line">
                               <td className="py-1.5 pr-2 font-bold">Total</td>
                               <td className="px-2 py-1.5 text-right font-bold">{amountQty}</td>
                               <td className="py-1.5 pl-2 text-right font-bold">{inr(amountPaise)}</td>
@@ -313,12 +314,12 @@ function TeamSales() {
               })}
               <Card>
                 <h2 className="mb-2 text-base font-bold">By person</h2>
-                {people.length === 0 && <p className="text-sm text-slate-500">No sales entries.</p>}
+                {people.length === 0 && <p className="text-sm text-muted">No sales entries.</p>}
                 {people.length > 0 && (
                   <div className="overflow-x-auto">
                     <table className="w-full border-collapse text-sm">
                       <thead>
-                        <tr className="border-b-2 border-ink text-[11px] uppercase tracking-[0.12em] text-ink/50">
+                        <tr className="border-b border-line text-[11px] uppercase tracking-[0.12em] text-ink/50">
                           <th className="py-1 pr-2 text-left font-semibold">Person</th>
                           <th className="px-2 py-1 text-right font-semibold">Quantity</th>
                           <th className="py-1 pl-2 text-right font-semibold">Amount</th>
@@ -326,13 +327,13 @@ function TeamSales() {
                       </thead>
                       <tbody>
                         {people.map(([id, v]) => (
-                          <tr key={id} className="cursor-pointer border-b border-ink/10" onClick={() => go(`/team/emp/${id}?tab=sales`)}>
+                          <tr key={id} className="cursor-pointer border-b border-line hover:bg-brand/5" onClick={() => go(`/team/emp/${id}?tab=sales`)}>
                             <td className="py-1.5 pr-2">{name(id)}</td>
                             <td className="px-2 py-1.5 text-right font-semibold">{s.byEmployeeQty?.[id] ?? 0}</td>
                             <td className="py-1.5 pl-2 text-right font-semibold">{inr(v)}</td>
                           </tr>
                         ))}
-                        <tr className="border-t-2 border-ink">
+                        <tr className="border-t border-line">
                           <td className="py-1.5 pr-2 font-bold">Total</td>
                           <td className="px-2 py-1.5 text-right font-bold">{peopleQty}</td>
                           <td className="py-1.5 pl-2 text-right font-bold">{inr(peopleAmt)}</td>
@@ -366,13 +367,13 @@ export function TeamLeave() {
       <Async state={d}>
         {({ requests }) => (
           <>
-            {requests.length === 0 && <p className="p-4 text-center text-sm text-slate-500">No pending leave requests.</p>}
+            {requests.length === 0 && <p className="p-4 text-center text-sm text-muted">No pending leave requests.</p>}
             {requests.map((r) => (
               <Card key={r.id}>
                 <div className="font-medium">
                   {r.employeeName} · {prettyDate(r.dateIST)} · {r.type === "half" ? "Half" : "Full"}
                 </div>
-                <div className="text-sm text-slate-600">{r.reason}</div>
+                <div className="text-sm text-muted">{r.reason}</div>
                 {r.lateApplication && <Notice tone="warn">Late application (under 2 days). Approving it still counts as absent for discipline.</Notice>}
                 <div className="mt-2 flex gap-2">
                   <Input placeholder="Note (optional)" value={note[r.id] ?? ""} onChange={(e) => setNote({ ...note, [r.id]: e.target.value })} />
@@ -426,7 +427,7 @@ function PoolEditor({ pool, units, onClose, onSaved }: { pool: Pool | null; unit
         <Select value={businessId} disabled={!!pool} onChange={(e) => { setBusinessId(e.target.value); setOrder([]); }}>
           {units.map((u) => (
             <option key={u.code} value={u.code}>
-              {u.name}
+              {u.name} ({u.code})
             </option>
           ))}
         </Select>
@@ -443,7 +444,7 @@ function PoolEditor({ pool, units, onClose, onSaved }: { pool: Pool | null; unit
       <Field label="Staff in the pool (tap in the order for rotation)">
         <div className="space-y-1">
           {candidates.map((e) => (
-            <button key={e.employeeId} type="button" onClick={() => toggle(e.employeeId)} className={`flex w-full justify-between rounded-lg px-3 py-2 text-sm ${order.includes(e.employeeId) ? "bg-ink font-semibold text-sun" : "bg-white ring-1 ring-ink/8"}`}>
+            <button key={e.employeeId} type="button" onClick={() => toggle(e.employeeId)} className={`flex w-full justify-between rounded-lg px-3 py-2 text-sm ${order.includes(e.employeeId) ? "bg-brand font-semibold text-white" : "bg-surface ring-1 ring-line"}`}>
               <span>{e.name}</span>
               <span>{order.includes(e.employeeId) ? `#${order.indexOf(e.employeeId) + 1}` : ""}</span>
             </button>
@@ -472,13 +473,13 @@ export function TeamPools() {
       <Async state={pools}>
         {({ pools: list }) => (
           <>
-            {list.length === 0 && <p className="p-4 text-center text-sm text-slate-500">No pools yet. Leads from a source with no pool stay unassigned.</p>}
+            {list.length === 0 && <p className="p-4 text-center text-sm text-muted">No pools yet. Leads from a source with no pool stay unassigned.</p>}
             {list.map((p) => (
               <Card key={p.id} onClick={() => setEditing(p)}>
                 <div className="font-medium">
                   {p.businessId} · {p.source === "all" ? "All sources" : p.source}
                 </div>
-                <div className="text-sm text-slate-600">{p.staffOrder.map(name).join(" → ")}</div>
+                <div className="text-sm text-muted">{p.staffOrder.map(name).join(" → ")}</div>
               </Card>
             ))}
           </>
@@ -505,7 +506,7 @@ function TeamRanking() {
           <Select value={unit} onChange={(e) => setUnit(e.target.value)}>
             {units.data?.units.map((u) => (
               <option key={u.code} value={u.code}>
-                {u.name}
+                {u.name} ({u.code})
               </option>
             ))}
           </Select>
@@ -514,7 +515,7 @@ function TeamRanking() {
       <Async state={d}>
         {(r) => (
           <Card>
-            <div className="mb-2 text-xs text-slate-500">{monthLabel(r.month)}</div>
+            <div className="mb-2 text-xs text-muted">{monthLabel(r.month)}</div>
             {r.entries.map((e) => (
               <button key={e.employeeId} type="button" onClick={() => go(`/team/emp/${e.employeeId}`)} className="flex w-full justify-between py-1 text-sm">
                 <span>
@@ -525,7 +526,7 @@ function TeamRanking() {
                 </span>
               </button>
             ))}
-            {r.entries.length === 0 && <p className="text-sm text-slate-500">No ranking yet.</p>}
+            {r.entries.length === 0 && <p className="text-sm text-muted">No ranking yet.</p>}
           </Card>
         )}
       </Async>
@@ -589,7 +590,7 @@ function SalesCorrection({ employee, unit, onClose, onSaved }: { employee: Emplo
       </Field>
       {cats.map((c) =>
         c.type === "amount" ? (
-          <div key={c.id} className="space-y-2 rounded-lg border border-slate-200 p-3">
+          <div key={c.id} className="space-y-2 rounded-lg border border-line p-3">
             <div className="text-sm font-medium">{c.name}</div>
             <div className="grid grid-cols-2 gap-2">
               <Field label="Quantity">
@@ -634,7 +635,7 @@ function EmpSales({ employee }: { employee: Employee }) {
         {(s) => (
           <>
             <Card>
-              <div className="text-xs text-slate-500">Month total (amount sales)</div>
+              <div className="text-xs text-muted">Month total (amount sales)</div>
               <div className="text-xl font-bold">{inr(s.amountTotalPaise)}</div>
               {Object.entries(s.totalsByCategory).map(([id, v]) => {
                 const c = cat(id);
@@ -683,7 +684,7 @@ export function SlabEditor({ slabs, onChange }: { slabs: Slab[]; onChange: (s: S
           </button>
         </div>
       ))}
-      <button type="button" className="text-sm text-sky-700 underline" onClick={() => onChange([...slabs, { fromAchievementPct: 0, rateBps: 0 }])}>
+      <button type="button" className="text-sm text-brand underline" onClick={() => onChange([...slabs, { fromAchievementPct: 0, rateBps: 0 }])}>
         + Add slab
       </button>
     </div>
@@ -698,13 +699,13 @@ export function Penalties({ id }: { id: string }) {
   return (
     <Card>
       <h2 className="mb-2 font-semibold">Salary deduction</h2>
-      <p className="mb-2 text-xs text-slate-500">
+      <p className="mb-2 text-xs text-muted">
         This amount is reduced from the staff member&apos;s next salary (not collected separately). Reason is required.
       </p>
       <Async state={list}>
         {({ penalties }) => (
           <div className="mb-3 space-y-1">
-            {penalties.length === 0 && <p className="text-sm text-slate-500">No salary deductions yet.</p>}
+            {penalties.length === 0 && <p className="text-sm text-muted">No salary deductions yet.</p>}
             {penalties.map((p) => {
               const pending = p.amountPaise - p.recoveredPaise;
               return (
@@ -714,7 +715,7 @@ export function Penalties({ id }: { id: string }) {
                   </span>
                   <span className="shrink-0 text-red-700">
                     −{inr(p.amountPaise)}{" "}
-                    <span className="text-xs text-slate-500">
+                    <span className="text-xs text-muted">
                       {pending > 0 ? `(pending on next salary ${inr(pending)})` : "(already deducted from salary)"}
                     </span>
                   </span>
@@ -774,29 +775,29 @@ export function EmpTarget({ employee }: { employee: Employee }) {
           <Card>
             <div className="space-y-3">
               <h2 className="font-semibold">Monthly target & incentive slabs</h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-muted">
                 Set a ₹ target for each sales category. Incentive uses the total of these targets vs total amount sales for the month.
               </p>
               {unit.loading && !unit.data ? (
-                <p className="text-sm text-slate-500">Loading categories…</p>
+                <p className="text-sm text-muted">Loading categories…</p>
               ) : amountCats.length === 0 ? (
-                <p className="text-sm text-slate-500">This unit has no amount sales categories yet.</p>
+                <p className="text-sm text-muted">This unit has no amount sales categories yet.</p>
               ) : (
                 <div className="space-y-2">
-                  <div className="text-xs font-medium text-slate-600">Category targets (₹)</div>
+                  <div className="text-xs font-medium text-muted">Category targets (₹)</div>
                   {amountCats.map((c) => (
                     <Field key={c.id} label={c.name}>
                       <Input inputMode="numeric" placeholder="0" value={vals[c.id] ?? ""} onChange={(e) => setCat(c.id, e.target.value)} />
                     </Field>
                   ))}
-                  <div className="rounded-lg bg-slate-50 px-3 py-2 text-sm">
+                  <div className="rounded-lg bg-canvas px-3 py-2 text-sm">
                     Total monthly target: <b>{inr(totalRupees * 100)}</b>
                   </div>
                 </div>
               )}
               <div>
-                <div className="mb-1 text-xs font-medium text-slate-600">Incentive slabs</div>
-                <p className="mb-2 text-xs text-slate-500">From achievement % of the total → incentive rate (% of month&apos;s amount sales). Defaults: 80%→1%, 100%→1.5%, 120%→2%.</p>
+                <div className="mb-1 text-xs font-medium text-muted">Incentive slabs</div>
+                <p className="mb-2 text-xs text-muted">From achievement % of the total → incentive rate (% of month&apos;s amount sales). Defaults: 80%→1%, 100%→1.5%, 120%→2%.</p>
                 <SlabEditor slabs={sl} onChange={setSlabs} />
               </div>
               <Field label="Reason for change (required)">
@@ -833,12 +834,80 @@ export function EmpTarget({ employee }: { employee: Employee }) {
   );
 }
 
+function GymShiftEditor({ employee, onSaved }: { employee: Employee; onSaved: () => void }) {
+  const [pattern, setPattern] = useState<"both" | "morning" | "evening">(employee.gymShiftPattern ?? "both");
+  const [morningStart, setMorningStart] = useState(employee.gymShifts?.morning.start ?? GYM_DEFAULT_MORNING.start);
+  const [morningEnd, setMorningEnd] = useState(employee.gymShifts?.morning.end ?? GYM_DEFAULT_MORNING.end);
+  const [eveningStart, setEveningStart] = useState(employee.gymShifts?.evening.start ?? GYM_DEFAULT_EVENING.start);
+  const [eveningEnd, setEveningEnd] = useState(employee.gymShifts?.evening.end ?? GYM_DEFAULT_EVENING.end);
+  const [reason, setReason] = useState("");
+  const { busy, error, run } = useAction();
+  return (
+    <Card>
+      <h2 className="mb-2 font-semibold">Gym shifts</h2>
+      <div className="space-y-3">
+        <Field label="Pattern">
+          <Select value={pattern} onChange={(ev) => setPattern(ev.target.value as "both" | "morning" | "evening")}>
+            <option value="both">Morning and evening</option>
+            <option value="morning">Morning only (one shift / part time)</option>
+            <option value="evening">Evening only (one shift / part time)</option>
+          </Select>
+        </Field>
+        {pattern !== "evening" && (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Morning start">
+              <Input type="time" value={morningStart} onChange={(ev) => setMorningStart(ev.target.value)} />
+            </Field>
+            <Field label="Morning end">
+              <Input type="time" value={morningEnd} onChange={(ev) => setMorningEnd(ev.target.value)} />
+            </Field>
+          </div>
+        )}
+        {pattern !== "morning" && (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Evening start">
+              <Input type="time" value={eveningStart} onChange={(ev) => setEveningStart(ev.target.value)} />
+            </Field>
+            <Field label="Evening end">
+              <Input type="time" value={eveningEnd} onChange={(ev) => setEveningEnd(ev.target.value)} />
+            </Field>
+          </div>
+        )}
+        <Field label="Reason for change (required)">
+          <Input value={reason} onChange={(ev) => setReason(ev.target.value)} />
+        </Field>
+        <ErrorBox message={error} />
+        <Btn
+          disabled={busy || !reason.trim()}
+          onClick={() =>
+            void run(async () => {
+              await put(`/api/employees/${employee.employeeId}/gym-shift`, {
+                gymShiftPattern: pattern,
+                gymShifts: { morning: { start: morningStart, end: morningEnd }, evening: { start: eveningStart, end: eveningEnd } },
+                reason,
+              });
+              setReason("");
+              onSaved();
+            })
+          }
+          className="w-full"
+        >
+          Save gym shifts
+        </Btn>
+      </div>
+    </Card>
+  );
+}
+
 export function EmployeeDrill({ id }: { id: string }) {
   const { query } = useRoute();
   const me = useMe();
   const [tab, setTab] = useState<EmpTab>((query.get("tab") as EmpTab | null) ?? "attendance");
   const [assigning, setAssigning] = useState(false);
   const e = useLoad(() => get<{ employee: Employee }>(`/api/employees/${id}`), [id]);
+  const units = useUnits();
+  const employee = e.data?.employee;
+  const gymUnit = !!(employee && units.data?.units.find((u) => u.code === employee.businessId && isGymUnit(u)));
   return (
     <div>
       <PageTitle right={isAdminish(me) ? <Btn kind="ghost" onClick={() => go(`/admin/employees/${id}`)} className="!px-3 !py-2">Admin</Btn> : undefined}>
@@ -849,6 +918,11 @@ export function EmployeeDrill({ id }: { id: string }) {
           + Assign task to {e.data?.employee.name ?? "staff"}
         </Btn>
       </div>
+      {e.data && gymUnit && (
+        <div className="mb-3">
+          <GymShiftEditor employee={e.data.employee} onSaved={e.reload} />
+        </div>
+      )}
       <Tabs<EmpTab>
         tabs={[
           { id: "attendance", label: "Attendance" },

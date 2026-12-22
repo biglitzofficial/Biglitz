@@ -28,11 +28,12 @@ describe("dueSlot", () => {
     expect(dueSlot(job("payrollDraft"), new Date("2026-12-02T05:00:00Z"))).toBeNull();
   });
 
-  it("late alerts run in 5-minute slots inside the 05:30-14:00 IST window", () => {
+  it("late alerts run in 5-minute slots inside the 05:30-22:30 IST window", () => {
     expect(dueSlot(job("lateAlerts"), new Date("2026-11-16T04:07:00Z"))).toBe("2026-11-16T0935");
     expect(dueSlot(job("lateAlerts"), new Date("2026-11-16T00:00:00Z"))).toBe("2026-11-16T0530"); // window start
     expect(dueSlot(job("lateAlerts"), new Date("2026-11-15T23:59:00Z"))).toBeNull(); // 05:29
-    expect(dueSlot(job("lateAlerts"), new Date("2026-11-16T09:00:00Z"))).toBeNull(); // 14:30
+    expect(dueSlot(job("lateAlerts"), new Date("2026-11-16T09:00:00Z"))).toBe("2026-11-16T1430"); // evening window
+    expect(dueSlot(job("lateAlerts"), new Date("2026-11-16T17:05:00Z"))).toBeNull(); // 22:35
   });
 });
 

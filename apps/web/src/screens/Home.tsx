@@ -15,7 +15,7 @@ export function Home() {
   return (
     <div className="space-y-3">
       <PageTitle>Hi, {me.employee.name.split(" ")[0]}</PageTitle>
-      <p className="-mt-2 text-xs text-slate-500">
+      <p className="-mt-2 text-xs text-muted">
         {me.unit.name} · {home.data ? prettyDate(home.data.dateIST) : ""}
       </p>
 
@@ -24,26 +24,30 @@ export function Home() {
           const a = t.attendance;
           return (
             <Card>
-              <div className="text-xs text-slate-500">Attendance</div>
+              <div className="text-xs text-muted">Attendance</div>
               {a.state === "notPunchedIn" && (
                 <>
-                  <div className="mb-3 text-lg font-semibold">You have not punched in</div>
+                  <div className="mb-3 text-lg font-semibold">{a.gym ? a.gymAction ?? "Punch in for your next shift" : "You have not punched in"}</div>
+                  {a.halfDay && <p className="mb-2 text-sm text-amber-700">One shift was missed. This day is a half day if you complete the other shift.</p>}
                   <Btn onClick={() => go("/punch/in")} className="w-full">
-                    Punch in
+                    {a.gymAction ?? "Punch in"}
                   </Btn>
                 </>
               )}
               {a.state === "punchedIn" && (
                 <>
-                  <div className="mb-3 text-lg font-semibold">Punched in at {timeIST(a.punchInAt ?? null)}</div>
+                  <div className="mb-3 text-lg font-semibold">
+                    {a.gymAction ?? "Punched in"} {a.punchInAt ? `at ${timeIST(a.punchInAt)}` : ""}
+                  </div>
                   <Btn kind="success" onClick={() => go("/punch/out")} className="w-full">
-                    Punch out
+                    {a.gymAction ?? "Punch out"}
                   </Btn>
                 </>
               )}
               {a.state === "punchedOut" && (
                 <div className="text-lg font-semibold">
                   {timeIST(a.punchInAt ?? null)} → {timeIST(a.punchOutAt ?? null)}
+                  {a.halfDay ? " · Half day" : ""}
                 </div>
               )}
             </Card>
@@ -105,7 +109,7 @@ function MonthProgress({ h, salesOn }: { h: HomeData; salesOn: boolean }) {
         {money("Incentive so far", inr(p?.incentivePaise ?? 0), "estimated · paid on the 10th")}
       </div>
       {p && (salesOn || p.targetPaise || p.achievedPaise > 0 || p.categories.length > 0) && (
-        <div className="mt-4 border-t-2 border-ink/10 pt-3">
+        <div className="mt-4 border-t border-line pt-3">
           <div className="grid grid-cols-3 gap-2 text-center">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink/45">Target</div>
@@ -124,7 +128,7 @@ function MonthProgress({ h, salesOn }: { h: HomeData; salesOn: boolean }) {
             <div className="mt-4 text-center">
               <div className="text-4xl font-bold tracking-tight text-ink">{Math.round(p.achievementPct)}%</div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink/50">{p.achievementPct >= 100 ? "Target reached" : "of your target"}</div>
-              <div className="mt-2 h-4 overflow-hidden rounded-full border-2 border-ink bg-white">
+              <div className="mt-2 h-4 overflow-hidden rounded-full border border-line bg-surface">
                 <div key={pct} className="motivate-fill h-full" style={{ width: `${pct}%` }} />
               </div>
               <div className="mt-1 text-xs font-semibold text-ink/60">{p.achievementPct >= 100 ? "Keep going" : `${Math.max(0, Math.round(100 - p.achievementPct))}% still to go`}</div>
@@ -145,7 +149,7 @@ function MonthProgress({ h, salesOn }: { h: HomeData; salesOn: boolean }) {
                       </span>
                     </div>
                     {c.targetPaise !== null && (
-                      <div className="mt-1 h-2 overflow-hidden rounded-full border border-ink/20 bg-white">
+                      <div className="mt-1 h-2 overflow-hidden rounded-full border border-line bg-surface">
                         <div className="motivate-fill h-full" style={{ width: `${catPct}%` }} />
                       </div>
                     )}
@@ -178,7 +182,7 @@ interface Board {
   entries: BoardEntry[];
 }
 
-const medal = (rank: number): string => (rank === 1 ? "bg-sun" : rank === 2 ? "bg-white" : rank === 3 ? "bg-brand text-white" : "bg-white");
+const medal = (rank: number): string => (rank === 1 ? "bg-accent text-ink" : rank === 2 ? "bg-surface" : rank === 3 ? "bg-brand text-white" : "bg-surface");
 
 /** Live unit ranking. Names and points only — never another person's salary. */
 function Scoreboard() {
@@ -204,15 +208,15 @@ function Scoreboard() {
               {b.entries.map((e) => {
                 const self = e.employeeId === me.employee.employeeId;
                 return (
-                  <li key={e.employeeId} className={`rounded-xl border-2 px-2 py-2 ${self ? "border-ink bg-sun/40" : "border-ink/15"}`}>
+                  <li key={e.employeeId} className={`rounded-xl border-2 px-2 py-2 ${self ? "border-line bg-brand/10" : "border-line"}`}>
                     <div className="flex items-center gap-2">
-                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-ink text-xs font-bold ${medal(e.rank)}`}>{e.rank}</span>
+                      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-line text-xs font-bold ${medal(e.rank)}`}>{e.rank}</span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="truncate text-sm font-semibold text-ink">{e.name}</span>
                           <span className="text-sm font-bold text-ink">{e.score}</span>
                         </div>
-                        <div className="mt-1 h-2 overflow-hidden rounded-full border border-ink/20 bg-white">
+                        <div className="mt-1 h-2 overflow-hidden rounded-full border border-line bg-surface">
                           <div className="motivate-fill h-full" style={{ width: `${Math.min(100, e.score)}%` }} />
                         </div>
                         <div className="mt-1 text-[11px] text-ink/55">
@@ -226,7 +230,7 @@ function Scoreboard() {
               {b.entries.length === 0 && <li className="text-sm text-ink/50">No one to rank in this unit yet.</li>}
             </ol>
             <form
-              className="mt-3 border-t-2 border-ink/10 pt-3"
+              className="mt-3 border-t border-line pt-3"
               onSubmit={(ev) => {
                 ev.preventDefault();
                 void run(async () => {

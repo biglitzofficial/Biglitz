@@ -52,7 +52,9 @@ The app must **motivate** staff: at punch-out they see what they earned today; e
 
 More business units (for example Casifly, code CF) are added later from the app. Nothing may be hard-coded per business; every business-specific value is a setting.
 
-**Out of scope for v1:** franchise stores (separate project on hold), PF, ESI, professional tax, TDS, iOS testing, native app store release, Tamil language.
+**Boys Mobiles franchises (confirmed 21 Dec 2026):** Boys Mobiles Head Office (`BM`) stays a working store and is the parent of franchise children. Only Boys Mobiles can have franchise children for now. Gym, Gyroz Studio and FitoBowl stay as they are. A franchise is a full business unit with its own code (2–6 characters, example `BM01`), Admin, staff, GPS, sales categories, payroll and ranks. Employee IDs stay `YY + code + NNN` (example `26BM01001`). Opening a franchise starts blank. A BM Admin can see every Boys Mobiles franchise. A franchise Admin sees only that franchise unless also assigned BM. Super Admin sees all. No royalty, fee, or separate login.
+
+**Out of scope for v1:** PF, ESI, professional tax, TDS, iOS testing, native app store release, Tamil language.
 
 ---
 
@@ -100,7 +102,7 @@ Hierarchy: **Staff → Manager → Admin → Super Admin.** Each level sees data
 | Role | Who | Scope |
 | :---- | :---- | :---- |
 | Super Admin | Boobalan only | All business units, everything |
-| Admin | Created by Super Admin | Only the business units assigned to them |
+| Admin | Created by Super Admin | Assigned business units, plus franchise children of an assigned parent |
 | Manager | Created by Super Admin or Admin | Only staff who report to them (`managerId`) |
 | Staff | Everyone else | Only themselves |
 
@@ -148,7 +150,8 @@ Each business unit document holds:
 - `salesCategories[]`: `{ id, name, type: "amount" | "count", active, order }`  
 - `holidays[]` (for display only in v1; pay rules do not use them)  
 - `idCounter` (running number, see 7.1)  
-- `admins[]`
+- `admins[]`  
+- `parentCode`: parent brand code, or null. Boys Mobiles franchises use `BM`.
 
 Initial sales categories (seed data):
 
@@ -377,7 +380,7 @@ Everything a Manager sees for all assigned units, plus: employees (create/edit/e
 
 ### 11.4 Super Admin
 
-All units on one screen: present / late / absent / on leave counts per unit today, tasks done vs assigned, follow-ups due, today's sales by unit and category, payroll status per unit; create Admins and assign units and permissions; approve payroll and incentive; audit log viewer.
+All units on one screen: present / late / absent / on leave counts per unit today, tasks done vs assigned, follow-ups due, today's sales by unit and category, payroll status per unit; create Admins and assign units and permissions; approve payroll and incentive; audit log viewer. Boys Mobiles is grouped under the brand, with brand totals and each franchise listed under it. Other units stay as their own cards.
 
 Every list supports search; every number on a dashboard opens the underlying list.
 

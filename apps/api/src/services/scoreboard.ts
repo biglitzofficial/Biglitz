@@ -60,7 +60,7 @@ export async function buildScoreboard(ctx: AppContext, unit: string, today: stri
   if (emps.length === 0) return { month, rows: [] };
 
   const [periods, targetSnaps, saleSnaps, reviewSnaps] = await Promise.all([
-    mapPool(emps, 6, (e) => loadDayDetails(ctx, e, disciplineUpTo ? eligibleDates(e, month, disciplineUpTo) : [], today)),
+    mapPool(emps, 6, (e) => loadDayDetails(ctx, e, disciplineUpTo ? eligibleDates(e, month, disciplineUpTo) : [], today, ctx.clock())),
     readAll(ctx, emps.map((e) => ctx.db.collection("employeeTargets").doc(e.employeeId))),
     readAll(ctx, emps.flatMap((e) => dates.map((d) => ctx.db.collection("dailySales").doc(salesId(e.employeeId, d))))),
     readAll(ctx, emps.flatMap((e) => dates.map((d) => ctx.db.collection("reviews").doc(reviewId(e.employeeId, d))))),

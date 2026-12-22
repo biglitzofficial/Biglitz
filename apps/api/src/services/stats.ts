@@ -8,10 +8,13 @@ import {
   presentValue,
   statusForPunchedDay,
   minutesOfDayIST,
+  evaluateGymDay,
+  gymIsLatePunchIn,
   type AttendanceStatus,
   type DayRecord,
   type MonthStats,
 } from "@biglitz/shared";
+import { applyGymMissesToDoc, gymDayInput } from "./gymAttendance.js";
 import type { AppContext } from "../context.js";
 import type { AttendanceDoc, EmployeeDoc, LeaveDoc } from "../types.js";
 
@@ -32,8 +35,12 @@ export function dateRange(from: string, to: string): string[] {
 }
 
 /** The effective status of an attendance doc (corrections included). `today` decides if the day is closed. */
-export function effectiveStatus(att: AttendanceDoc, today: string): AttendanceStatus {
+export function effectiveStatus(att: AttendanceDoc, today: string, now: Date = new Date()): AttendanceStatus {
   if (att.absentOverride) return "absent";
+  if (att.gym) {
+    const input = gymDayInput(att, today, now);
+    if (input) return evaluateGymDay(input).status;
+  }
   if (!att.punchInAt) return att.halfDay ? "halfDay" : "absent";
   return statusForPunchedDay({
     punchIn: att.punchInAt.toDate(),
@@ -56,7 +63,7 @@ export interface DayDetail extends DayRecord {
  * - approved full-day leave => leave day (present 0); on-time application => removed from working days;
  * - late application => counts as absent for discipline even if approved.
  */
-export function dayDetail(date: string, att: AttendanceDoc | undefined, leave: LeaveDoc | undefined, today: string): DayDetail {
+export function dayDetail(date: string, att: AttendanceDoc | undefined, leave: LeaveDoc | undefined, today: string, now: Date = new Date()): DayDetail {
   const approved = leave?.status === "approved";
   const lateApplication = approved && !!leave?.lateApplication;
   if (att && att.absentOverride) {
@@ -65,10 +72,19 @@ export function dayDetail(date: string, att: AttendanceDoc | undefined, leave: L
   if (approved && leave?.type === "half") {
     return { date, status: "halfDay", present: 0.5, onTime: false, approvedLeave: lateApplication ? 0 : 0.5, lateApplication, late: false, punchInMinutes: att?.punchInAt ? minutesOfDayIST(att.punchInAt.toDate()) : null };
   }
+  if (att?.gym) {
+    const closedAtt = applyGymMissesToDoc(att, today, now);
+    const input = gymDayInput(closedAtt, today, now);
+    const gym = input ? evaluateGymDay(input) : null;
+    if (gym) {
+      const punchInMinutes = closedAtt.punchInAt ? minutesOfDayIST(closedAtt.punchInAt.toDate()) : null;
+      return { date, status: gym.status, present: gym.present, onTime: gym.onTime, approvedLeave: 0, lateApplication: false, late: gym.late, punchInMinutes };
+    }
+  }
   if (att && (att.punchInAt || att.halfDay)) {
-    const status = effectiveStatus(att, today);
+    const status = effectiveStatus(att, today, now);
     const punchInMinutes = att.punchInAt ? minutesOfDayIST(att.punchInAt.toDate()) : null;
-    const late = !!att.punchInAt && punchInMinutes !== null && punchInMinutes > Number(att.shift.start.slice(0, 2)) * 60 + Number(att.shift.start.slice(3));
+    const late = !!att.punchInAt && (att.gym ? gymIsLatePunchIn(att.punchInAt.toDate(), att.shift.start) : punchInMinutes !== null && punchInMinutes > Number(att.shift.start.slice(0, 2)) * 60 + Number(att.shift.start.slice(3)));
     return { date, status, present: presentValue(status), onTime: status === "onTime", approvedLeave: 0, lateApplication: false, late, punchInMinutes };
   }
   if (approved) {
@@ -83,13 +99,13 @@ export interface EmployeePeriod {
 }
 
 /** Loads attendance/leave for `dates` and builds day details. */
-export async function loadDayDetails(ctx: AppContext, emp: EmployeeDoc, dates: string[], today: string): Promise<DayDetail[]> {
+export async function loadDayDetails(ctx: AppContext, emp: EmployeeDoc, dates: string[], today: string, now: Date = new Date()): Promise<DayDetail[]> {
   const [attSnaps, leaveSnaps] = await Promise.all([
     getAll(ctx, dates.map((d) => ctx.db.collection("attendance").doc(attendanceId(emp.employeeId, d)))),
     getAll(ctx, dates.map((d) => ctx.db.collection("leaveRequests").doc(attendanceId(emp.employeeId, d)))),
   ]);
   return dates.map((date, i) =>
-    dayDetail(date, attSnaps[i]?.exists ? (attSnaps[i]?.data() as AttendanceDoc) : undefined, leaveSnaps[i]?.exists ? (leaveSnaps[i]?.data() as LeaveDoc) : undefined, today),
+    dayDetail(date, attSnaps[i]?.exists ? (attSnaps[i]?.data() as AttendanceDoc) : undefined, leaveSnaps[i]?.exists ? (leaveSnaps[i]?.data() as LeaveDoc) : undefined, today, now),
   );
 }
 
@@ -105,7 +121,7 @@ export function eligibleDates(emp: EmployeeDoc, month: string, upTo: string): st
 }
 
 export async function monthPeriod(ctx: AppContext, emp: EmployeeDoc, month: string, upTo: string, today: string): Promise<EmployeePeriod> {
-  const details = await loadDayDetails(ctx, emp, eligibleDates(emp, month, upTo), today);
+  const details = await loadDayDetails(ctx, emp, eligibleDates(emp, month, upTo), today, ctx.clock());
   return { details, stats: computeMonthStats(details) };
 }
 
@@ -115,7 +131,7 @@ export async function streakAsOf(ctx: AppContext, emp: EmployeeDoc, upTo: string
   const start = emp.joiningDate > from ? emp.joiningDate : from;
   if (upTo < start) return 0;
   const end = emp.exitDate && emp.exitDate < upTo ? emp.exitDate : upTo;
-  const details = await loadDayDetails(ctx, emp, dateRange(start, end), today);
+  const details = await loadDayDetails(ctx, emp, dateRange(start, end), today, ctx.clock());
   return onTimeStreak(details);
 }
 
@@ -124,7 +140,7 @@ export async function payrollAttendance(ctx: AppContext, emp: EmployeeDoc, month
   const D = daysInMonth(month);
   const E = eligibleDays(month, emp.joiningDate, emp.exitDate);
   const last = `${month}-${String(D).padStart(2, "0")}`;
-  const details = await loadDayDetails(ctx, emp, eligibleDates(emp, month, last), today);
+  const details = await loadDayDetails(ctx, emp, eligibleDates(emp, month, last), today, ctx.clock());
   const P = details.reduce((s, d) => s + d.present, 0);
   return { D, E, P, details };
 }

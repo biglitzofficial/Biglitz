@@ -22,7 +22,7 @@ function AdjustModal({ unit, month, lines, onClose, onSaved }: { unit: string; m
   const { busy, error, run } = useAction();
   return (
     <Modal title="Salary adjustment (add or deduct)" onClose={onClose}>
-      <p className="mb-2 text-xs text-slate-500">Changes this month&apos;s salary only (draft). Prefer the person&apos;s Deduction tab for ongoing salary reductions.</p>
+      <p className="mb-2 text-xs text-muted">Changes this month&apos;s salary only (draft). Prefer the person&apos;s Deduction tab for ongoing salary reductions.</p>
       <Field label="Employee">
         <Select value={emp} onChange={(e) => setEmp(e.target.value)}>
           {lines.map((l) => (
@@ -90,7 +90,7 @@ function PartPanel({ part, data, unit, month, onChanged }: { part: "salary" | "i
             </Btn>
           </>
         )}
-        {status === "submitted" && !data.canApprove && <span className="text-sm text-slate-500">Waiting for approval by the Super Admin.</span>}
+        {status === "submitted" && !data.canApprove && <span className="text-sm text-muted">Waiting for approval by the Super Admin.</span>}
         {(status === "approved" || status === "paid") && (
           <Btn kind="ghost" disabled={busy} onClick={() => void run(() => download(`/api/payroll/${unit}/${month}/transfer.csv?part=${part}`, `${unit}_${month}_${part}.csv`))} className="!px-3 !py-2">
             Download bank CSV
@@ -141,7 +141,7 @@ export function Payroll() {
         <Select value={activeUnit} onChange={(e) => setUnit(e.target.value)}>
           {units.data?.units.map((u) => (
             <option key={u.code} value={u.code}>
-              {u.name}
+              {u.name} ({u.code})
             </option>
           ))}
         </Select>
@@ -160,7 +160,7 @@ export function Payroll() {
           if ("missing" in d) {
             return (
               <Card>
-                <p className="mb-3 text-sm text-slate-600">No payroll draft for {monthLabel(month)} yet. It is created automatically on the 1st; you can also create it now.</p>
+                <p className="mb-3 text-sm text-muted">No payroll draft for {monthLabel(month)} yet. It is created automatically on the 1st; you can also create it now.</p>
                 <Btn
                   disabled={busy}
                   onClick={() =>
@@ -216,17 +216,17 @@ export function Payroll() {
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="font-medium">{l.name}</div>
-                        <div className="text-xs text-slate-500">
+                        <div className="text-xs text-muted">
                           {l.employeeId} · present {l.P}/{l.E} days
                         </div>
                       </div>
                       <div className="text-right">
                         <div className="font-semibold">{inr(l.netSalaryPaise)}</div>
-                        <div className="text-xs text-slate-500">+ incentive {inr(l.incentive.incentivePaise)}</div>
+                        <div className="text-xs text-muted">+ incentive {inr(l.incentive.incentivePaise)}</div>
                       </div>
                     </div>
                     {open === l.employeeId && (
-                      <div className="mt-2 space-y-0.5 border-t pt-2 text-sm text-slate-700">
+                      <div className="mt-2 space-y-0.5 border-t pt-2 text-sm text-ink">
                         <Row k="Committed salary" v={inr(l.committedPaise)} />
                         <Row k={`Days: P ${l.P}, D ${l.D}, E ${l.E}`} v={`payable ${l.payableDays}`} />
                         <Row k="Salary before deductions" v={inr(l.salaryPaise)} />
@@ -249,7 +249,7 @@ export function Payroll() {
           );
         }}
       </Async>
-      <button type="button" onClick={() => go("/admin/employees")} className="text-sm text-slate-500 underline">
+      <button type="button" onClick={() => go("/admin/employees")} className="text-sm text-muted underline">
         Manage employees & advances
       </button>
     </div>
@@ -279,9 +279,9 @@ interface Report {
 function Bar({ label, value, max, text }: { label: string; value: number; max: number; text: string }) {
   return (
     <div className="flex items-center gap-2 text-sm">
-      <div className="w-24 shrink-0 truncate text-slate-600">{label}</div>
-      <div className="h-4 flex-1 rounded bg-slate-100">
-        <div className="h-4 rounded bg-brand" style={{ width: `${max ? Math.max(2, (value / max) * 100) : 0}%` }} />
+      <div className="w-24 shrink-0 truncate text-muted">{label}</div>
+      <div className="h-4 flex-1 rounded bg-canvas">
+        <div className="bar-draw h-4 rounded bg-brand" style={{ width: `${max ? Math.max(2, (value / max) * 100) : 0}%` }} />
       </div>
       <div className="w-24 shrink-0 text-right font-medium">{text}</div>
     </div>
@@ -301,7 +301,7 @@ export function Reports() {
           <option value="">All my units</option>
           {units.data?.units.map((u) => (
             <option key={u.code} value={u.code}>
-              {u.name}
+              {u.name} ({u.code})
             </option>
           ))}
         </Select>
@@ -340,19 +340,19 @@ export function Reports() {
                     </div>
                   ))}
                 </div>
-                <div className="mt-1 text-xs text-slate-500">Green present · Violet leave · Red absent (per day)</div>
+                <div className="mt-1 text-xs text-muted">Green present · Violet leave · Red absent (per day)</div>
               </Card>
               <Card>
                 <h2 className="mb-2 font-semibold">Discipline ranking</h2>
                 {d.ranking.slice(0, 15).map((e) => (
                   <button key={`${e.unit}${e.employeeId}`} type="button" onClick={() => go(`/team/emp/${e.employeeId}`)} className="flex w-full justify-between py-0.5 text-sm">
                     <span>
-                      #{e.rank} {e.name} <span className="text-xs text-slate-500">{e.unit}</span>
+                      #{e.rank} {e.name} <span className="text-xs text-muted">{e.unit}</span>
                     </span>
                     <span>{e.score}</span>
                   </button>
                 ))}
-                {d.ranking.length === 0 && <p className="text-sm text-slate-500">No ranking yet.</p>}
+                {d.ranking.length === 0 && <p className="text-sm text-muted">No ranking yet.</p>}
               </Card>
               <Card>
                 <h2 className="mb-2 font-semibold">Sales by category</h2>
@@ -360,7 +360,7 @@ export function Reports() {
                   const unitDoc = units.data?.units.find((x) => x.code === u);
                   return (
                     <div key={u} className="mb-2">
-                      <div className="text-xs font-semibold text-slate-500">{unitDoc?.name ?? u}</div>
+                      <div className="text-xs font-semibold text-muted">{unitDoc?.name ?? u}</div>
                       {Object.entries(cats).map(([c, v]) => {
                         const cat = unitDoc?.salesCategories.find((x) => x.id === c);
                         return (
@@ -373,7 +373,7 @@ export function Reports() {
                     </div>
                   );
                 })}
-                {Object.keys(d.salesByCategory).length === 0 && <p className="text-sm text-slate-500">No sales this month.</p>}
+                {Object.keys(d.salesByCategory).length === 0 && <p className="text-sm text-muted">No sales this month.</p>}
               </Card>
               <Card>
                 <h2 className="mb-2 font-semibold">Leads funnel</h2>

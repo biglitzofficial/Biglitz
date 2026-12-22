@@ -8,13 +8,18 @@ import {
   monthKeyIST,
   punchInput,
   todayEarned,
+  isGymUnit,
+  gymShiftOf,
+  minutesOfDayIST,
+  parseTimeOfDay,
   type BusinessUnit,
 } from "@biglitz/shared";
 import type { AppContext } from "../context.js";
 import { canManage, requireManage, type Actor } from "../access.js";
 import { audit } from "../audit.js";
 import { badRequest, conflict, forbidden, notFound } from "../http.js";
-import type { AttendanceDoc, DailySalesDoc, EmployeeDoc, EmployeePayDoc } from "../types.js";
+import type { AttendanceDoc, DailySalesDoc, EmployeeDoc, EmployeePayDoc, GymSlotAttendance } from "../types.js";
+import { applyGymMissesToDoc, gymSalesNeeded, newGymAttendance, nextGymPunchInSlot, remainingGymPunchInSlots } from "../services/gymAttendance.js";
 import { assertMonthUnlocked } from "../services/lock.js";
 import { recalcIfPastMonth } from "../services/payroll.js";
 import { attendanceId, eligibleDates, effectiveStatus, loadDayDetails } from "../services/stats.js";
@@ -60,11 +65,35 @@ export async function buildEarned(ctx: AppContext, emp: EmployeeDoc, today: stri
   };
 }
 
-export function summarize(att: AttendanceDoc | undefined, today: string) {
+function slotNeedsOut(slot: GymSlotAttendance | undefined): boolean {
+  return !!slot?.punchInAt && !slot.punchOutAt;
+}
+
+export function summarize(att: AttendanceDoc | undefined, today: string, now: Date = new Date()) {
   if (!att) return { state: "notPunchedIn" as const };
+  if (att.gym) {
+    const needsOut = slotNeedsOut(att.gym.evening) || slotNeedsOut(att.gym.morning);
+    const eveningDone = !!att.gym.evening.punchOutAt || att.gym.evening.missed || att.gym.pattern === "morning";
+    const morningDone = !!att.gym.morning.punchOutAt || att.gym.morning.missed || att.gym.morning.missingPunchOut || att.gym.pattern === "evening";
+    const done = att.gym.pattern === "morning" ? morningDone && !needsOut : att.gym.pattern === "evening" ? eveningDone && !needsOut : morningDone && eveningDone && !needsOut;
+    const lastIn = att.gym.evening.punchInAt ?? att.gym.morning.punchInAt;
+    const lastOut = att.gym.evening.punchOutAt ?? att.gym.morning.punchOutAt;
+    const outSlot = slotNeedsOut(att.gym.evening) ? "evening" : slotNeedsOut(att.gym.morning) ? "morning" : null;
+    const nextIn = !needsOut && !done ? remainingGymPunchInSlots(att.gym)[0] ?? null : null;
+    return {
+      state: needsOut ? ("punchedIn" as const) : done ? ("punchedOut" as const) : ("notPunchedIn" as const),
+      status: effectiveStatus(att, today, now),
+      punchInAt: lastIn?.toDate().toISOString() ?? null,
+      punchOutAt: lastOut?.toDate().toISOString() ?? null,
+      halfDay: att.halfDay,
+      gym: true,
+      gymAction: outSlot ? (`Punch out ${outSlot}` as const) : nextIn ? (`Punch in ${nextIn}` as const) : null,
+      salesRequiredBeforePunchOut: needsOut && outSlot ? gymSalesNeeded(att.gym, outSlot, now, today, att.dateIST) : false,
+    };
+  }
   return {
-    state: att.punchOutAt ? ("punchedOut" as const) : ("punchedIn" as const),
-    status: effectiveStatus(att, today),
+    state: att.punchOutAt ? ("punchedOut" as const) : att.punchInAt ? ("punchedIn" as const) : ("notPunchedIn" as const),
+    status: effectiveStatus(att, today, now),
     punchInAt: att.punchInAt?.toDate().toISOString() ?? null,
     punchOutAt: att.punchOutAt?.toDate().toISOString() ?? null,
     halfDay: att.halfDay,
@@ -90,14 +119,52 @@ export function registerAttendanceRoutes(app: FastifyInstance, ctx: AppContext):
     const gps = await checkPunchGps(ctx, a.emp, input.gps);
     if (!gps.ok) throw badRequest(gps.code, gps.message);
     await checkSelfie(ctx, a, input.selfiePath);
+    const unit = await getUnit(ctx, a.emp.businessId);
 
     const ref = ctx.db.collection("attendance").doc(attendanceId(a.id, today));
     await ctx.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
+      if (snap.exists && (snap.data() as AttendanceDoc).absentOverride) throw conflict("MARKED_ABSENT", "You were marked absent today. Ask your Manager.");
+
+      if (isGymUnit(unit)) {
+        const base: AttendanceDoc = snap.exists
+          ? applyGymMissesToDoc(snap.data() as AttendanceDoc, today, now)
+          : {
+              employeeId: a.id,
+              businessId: a.emp.businessId,
+              dateIST: today,
+              punchInAt: null,
+              punchOutAt: null,
+              punchIn: null,
+              punchOut: null,
+              shift: a.emp.shift,
+              halfDay: false,
+              absentOverride: false,
+              gym: newGymAttendance(a.emp),
+              corrections: [],
+            };
+        const gym = base.gym ?? newGymAttendance(a.emp);
+        if ((gym.morning.punchInAt && !gym.morning.punchOutAt && !gym.morning.missingPunchOut) || (gym.evening.punchInAt && !gym.evening.punchOutAt)) {
+          throw conflict("ALREADY_PUNCHED_IN", "Punch out of the current shift first.");
+        }
+        if (gym.morning.punchInAt && !gym.morning.punchOutAt) {
+          gym.morning.missingPunchOut = true;
+        }
+        const slot = nextGymPunchInSlot(gym, now);
+        if (!slot) {
+          if (remainingGymPunchInSlots(gym).length === 0) throw conflict("ALREADY_PUNCHED_IN", "You have already punched in for today's shifts.");
+          throw badRequest("TOO_EARLY", "Punch-in opens 10 minutes before your shift start.");
+        }
+        const punch = { ...input.gps, distanceMeters: gps.distanceMeters, selfiePath: input.selfiePath };
+        gym[slot] = { ...gym[slot], punchInAt: Timestamp.fromDate(now), punchIn: punch, missed: false };
+        const doc = applyGymMissesToDoc({ ...base, gym, punchIn: punch, punchInAt: Timestamp.fromDate(now) }, today, now);
+        tx.set(ref, doc);
+        return;
+      }
+
       if (snap.exists) {
         const existing = snap.data() as AttendanceDoc;
         if (existing.punchInAt) throw conflict("ALREADY_PUNCHED_IN", "You have already punched in today.");
-        if (existing.absentOverride) throw conflict("MARKED_ABSENT", "You were marked absent today. Ask your Manager.");
       }
       const doc: AttendanceDoc = {
         employeeId: a.id,
@@ -115,7 +182,7 @@ export function registerAttendanceRoutes(app: FastifyInstance, ctx: AppContext):
       tx.set(ref, doc);
     });
     const att = (await ref.get()).data() as AttendanceDoc;
-    return { attendance: summarize(att, today), distanceMeters: Math.round(gps.distanceMeters) };
+    return { attendance: summarize(att, today, now), distanceMeters: Math.round(gps.distanceMeters) };
   });
 
   app.post("/api/attendance/punch-out", pre, async (req) => {
@@ -126,23 +193,41 @@ export function registerAttendanceRoutes(app: FastifyInstance, ctx: AppContext):
     const unit = await getUnit(ctx, a.emp.businessId);
     const ref = ctx.db.collection("attendance").doc(attendanceId(a.id, today));
     const pre0 = await ref.get();
-    if (!pre0.exists || !(pre0.data() as AttendanceDoc).punchInAt) throw badRequest("NOT_PUNCHED_IN", "You have not punched in today.");
-    if ((pre0.data() as AttendanceDoc).punchOutAt) throw conflict("ALREADY_PUNCHED_OUT", "You have already punched out today.");
+    if (!pre0.exists) throw badRequest("NOT_PUNCHED_IN", "You have not punched in today.");
+    let current = pre0.data() as AttendanceDoc;
+    if (current.gym) current = applyGymMissesToDoc(current, today, now);
+    const gymOutSlot = current.gym ? (slotNeedsOut(current.gym.evening) ? "evening" : slotNeedsOut(current.gym.morning) ? "morning" : null) : null;
+    if (current.gym) {
+      if (!gymOutSlot) throw badRequest("NOT_PUNCHED_IN", "You have not punched in for this shift.");
+    } else {
+      if (!current.punchInAt) throw badRequest("NOT_PUNCHED_IN", "You have not punched in today.");
+      if (current.punchOutAt) throw conflict("ALREADY_PUNCHED_OUT", "You have already punched out today.");
+    }
 
     const gps = await checkPunchGps(ctx, a.emp, input.gps);
     if (!gps.ok) throw badRequest(gps.code, gps.message);
     await checkSelfie(ctx, a, input.selfiePath);
 
-    // Daily sales entry must be submitted before punch-out (spec 8.5).
+    const needsSales = current.gym && gymOutSlot ? gymSalesNeeded(current.gym, gymOutSlot, now, today, today) : true;
     const hasCategories = unit.salesCategories.some((c) => c.active);
-    if (a.emp.requiresSalesEntry && hasCategories) {
+    if (needsSales && a.emp.requiresSalesEntry && hasCategories) {
       const sales = await ctx.db.collection("dailySales").doc(salesId(a.id, today)).get();
       if (!sales.exists) throw conflict("SALES_REQUIRED", "Submit today's sales entry (or tap \"No sales today\") before punching out.");
     }
 
+    let latePunchOut = false;
     await ctx.db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
-      const cur = snap.data() as AttendanceDoc;
+      let cur = snap.data() as AttendanceDoc;
+      if (cur.gym && gymOutSlot) {
+        cur = applyGymMissesToDoc(cur, today, now);
+        const shift = gymShiftOf(cur.gym!.shifts, gymOutSlot);
+        latePunchOut = minutesOfDayIST(now) > parseTimeOfDay(shift.end);
+        const punch = { ...input.gps, distanceMeters: gps.distanceMeters, selfiePath: input.selfiePath };
+        cur.gym![gymOutSlot] = { ...cur.gym![gymOutSlot], punchOutAt: Timestamp.fromDate(now), punchOut: punch, missingPunchOut: false };
+        tx.set(ref, applyGymMissesToDoc(cur, today, now));
+        return;
+      }
       if (cur.punchOutAt) throw conflict("ALREADY_PUNCHED_OUT", "You have already punched out today.");
       tx.update(ref, {
         punchOutAt: Timestamp.fromDate(now),
@@ -150,14 +235,36 @@ export function registerAttendanceRoutes(app: FastifyInstance, ctx: AppContext):
       });
     });
     const att = (await ref.get()).data() as AttendanceDoc;
-    const earned = await buildEarned(ctx, a.emp, today, att.halfDay);
-    return { attendance: summarize(att, today), earned };
+    const lastOut = att.gym ? !slotNeedsOut(att.gym.morning) && !slotNeedsOut(att.gym.evening) && summarize(att, today, now).state === "punchedOut" : true;
+    const earned = lastOut ? await buildEarned(ctx, a.emp, today, att.halfDay) : undefined;
+    return {
+      attendance: summarize(att, today, now),
+      ...(earned ? { earned } : {}),
+      ...(latePunchOut ? { warning: "Late punch-out. You punched out after the shift end." } : {}),
+    };
   });
 
   app.get("/api/attendance/today", pre, async (req) => {
     const today = dateIST(ctx.clock());
     const snap = await ctx.db.collection("attendance").doc(attendanceId(req.actor.id, today)).get();
-    return { dateIST: today, attendance: summarize(snap.exists ? (snap.data() as AttendanceDoc) : undefined, today) };
+    const now = ctx.clock();
+    if (snap.exists) {
+      const cur = snap.data() as AttendanceDoc;
+      if (cur.gym) {
+        const next = applyGymMissesToDoc(cur, today, now);
+        await snap.ref.set(next);
+        return { dateIST: today, attendance: summarize(next, today, now) };
+      }
+    }
+    if (!snap.exists) {
+      const unit = await getUnit(ctx, req.actor.emp.businessId);
+      if (isGymUnit(unit)) {
+        const pattern = req.actor.emp.gymShiftPattern ?? "both";
+        const first = pattern === "evening" ? "evening" : "morning";
+        return { dateIST: today, attendance: { state: "notPunchedIn" as const, gym: true, gymAction: `Punch in ${first}`, salesRequiredBeforePunchOut: false } };
+      }
+    }
+    return { dateIST: today, attendance: summarize(snap.exists ? (snap.data() as AttendanceDoc) : undefined, today, now) };
   });
 
   // Calendar: colours per day. Staff see only themselves; managers/admins see anyone in scope.
@@ -168,7 +275,7 @@ export function registerAttendanceRoutes(app: FastifyInstance, ctx: AppContext):
     const today = dateIST(ctx.clock());
     const month = q.month ?? monthKeyIST(ctx.clock());
     const dates = eligibleDates(target, month, `${month}-31`).filter((d) => d <= today);
-    const details = await loadDayDetails(ctx, target, dates, today);
+    const details = await loadDayDetails(ctx, target, dates, today, ctx.clock());
     return {
       month,
       days: details.map((d) => ({ date: d.date, status: d.status, lateApplication: d.lateApplication, present: d.present })),

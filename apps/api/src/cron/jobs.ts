@@ -1,5 +1,5 @@
 import { Timestamp } from "firebase-admin/firestore";
-import { addDays, dateIST, minutesOfDayIST, parseTimeOfDay, previousMonthKey, monthKeyIST, type BusinessUnit } from "@biglitz/shared";
+import { addDays, dateIST, minutesOfDayIST, parseTimeOfDay, previousMonthKey, monthKeyIST, gymLateAlertDue, isGymUnit, type BusinessUnit } from "@biglitz/shared";
 import type { AppContext } from "../context.js";
 import type { AttendanceDoc, EmployeeDoc, LeaveDoc } from "../types.js";
 import type { LeadDoc } from "../services/leads.js";
@@ -9,6 +9,7 @@ import { advanceNoUnapprovedRun, computeScores, type LeaderboardEntry } from "..
 import { attendanceId, loadDayDetails } from "../services/stats.js";
 import { counts } from "../routes/leads.js";
 import { todayRow } from "../routes/dashboard.js";
+import { expandAdminUnits } from "../access.js";
 
 export type JobHandler = (job: { slot: string; now: Date }) => Promise<void>;
 
@@ -26,14 +27,29 @@ export function buildHandlers(ctx: AppContext): Record<string, JobHandler> {
     async lateAlerts({ now }) {
       const today = dateIST(now);
       const nowMin = minutesOfDayIST(now);
+      const units = new Map((await ctx.db.collection("businessUnits").get()).docs.map((d) => [d.id, d.data() as BusinessUnit]));
       for (const e of await activeEmployees(ctx)) {
         if (e.roles.includes("superAdmin") || e.joiningDate > today || (e.exitDate && e.exitDate < today)) continue;
-        if (nowMin < parseTimeOfDay(e.shift.start) + 15) continue;
-        const att = (await ctx.db.collection("attendance").doc(attendanceId(e.employeeId, today)).get()).data() as AttendanceDoc | undefined;
-        if (att?.punchInAt) continue;
         const leave = (await ctx.db.collection("leaveRequests").doc(attendanceId(e.employeeId, today)).get()).data() as LeaveDoc | undefined;
         if (leave?.status === "approved") continue;
         if (!e.managerId) continue;
+        const att = (await ctx.db.collection("attendance").doc(attendanceId(e.employeeId, today)).get()).data() as AttendanceDoc | undefined;
+        const unit = units.get(e.businessId);
+        if (unit && isGymUnit(unit)) {
+          const pattern = e.gymShiftPattern ?? "both";
+          const shifts = e.gymShifts ?? { morning: { start: "06:00", end: "10:00" }, evening: { start: "17:00", end: "22:00" } };
+          const slots = pattern === "morning" ? (["morning"] as const) : pattern === "evening" ? (["evening"] as const) : (["morning", "evening"] as const);
+          for (const slot of slots) {
+            const start = slot === "morning" ? shifts.morning.start : shifts.evening.start;
+            if (!gymLateAlertDue(nowMin, start)) continue;
+            const punched = slot === "morning" ? att?.gym?.morning.punchInAt : att?.gym?.evening.punchInAt;
+            if (punched) continue;
+            await ctx.notifier.send({ template: "late_punch_in", toEmployeeId: e.managerId, params: { name: e.name, shift: start }, dedupKey: `late_${e.employeeId}_${today}_${slot}` });
+          }
+          continue;
+        }
+        if (nowMin < parseTimeOfDay(e.shift.start) + 15) continue;
+        if (att?.punchInAt) continue;
         await ctx.notifier.send({ template: "late_punch_in", toEmployeeId: e.managerId, params: { name: e.name, shift: e.shift.start }, dedupKey: `late_${e.employeeId}_${today}` });
       }
     },
@@ -53,7 +69,8 @@ export function buildHandlers(ctx: AppContext): Record<string, JobHandler> {
       for (const e of emps) {
         const isSuper = e.roles.includes("superAdmin");
         if (!isSuper && !e.roles.includes("admin")) continue;
-        const mine = isSuper ? Object.values(lines) : e.adminBusinessIds.map((c) => lines[c]).filter((l): l is string => !!l);
+        const scope = isSuper ? [] : await expandAdminUnits(ctx.db, e);
+        const mine = isSuper ? Object.values(lines) : scope.map((c) => lines[c]).filter((l): l is string => !!l);
         if (!mine.length) continue;
         await ctx.notifier.send({ template: "morning_summary", toEmployeeId: e.employeeId, params: { summary: mine.join(" | ") }, dedupKey: `morning_${e.employeeId}_${today}` });
       }
@@ -81,7 +98,7 @@ export function buildHandlers(ctx: AppContext): Record<string, JobHandler> {
       for (const e of await activeEmployees(ctx)) {
         if (e.exitDate && e.exitDate < today) await ctx.db.collection("employees").doc(e.employeeId).update({ status: "exited" });
         if (e.roles.includes("superAdmin") || e.joiningDate > yesterday || (e.exitDate && e.exitDate < yesterday)) continue;
-        const [d] = await loadDayDetails(ctx, e, [yesterday], today);
+        const [d] = await loadDayDetails(ctx, e, [yesterday], today, now);
         if (d) await advanceNoUnapprovedRun(ctx, e, yesterday, d.status === "absent" || d.lateApplication);
       }
       await computeScores(ctx, yesterday, today);

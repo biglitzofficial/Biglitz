@@ -176,9 +176,9 @@ describe("scope (acceptance 13, 14 at API level)", () => {
 
   it("only the Super Admin creates units; Admin cannot", async () => {
     const admin = await createStaff(h, { name: "Adm", mobile: "9876500010", roles: ["admin"], adminBusinessIds: ["BM"] });
-    expect((await h.call("POST", "/api/units", { as: admin, body: { name: "Casifly", code: "CF" } })).status).toBe(403);
-    expect((await h.call("POST", "/api/units", { as: "SA001", body: { name: "Casifly", code: "CF" } })).status).toBe(200);
-    expect((await h.call("POST", "/api/units", { as: "SA001", body: { name: "Casifly", code: "CF" } })).status).toBe(409);
+    expect((await h.call("POST", "/api/units", { as: admin, body: { name: "Casifly", code: "CF", businessKind: "other", businessKindOther: "Retail" } })).status).toBe(403);
+    expect((await h.call("POST", "/api/units", { as: "SA001", body: { name: "Casifly", code: "CF", businessKind: "other", businessKindOther: "Retail" } })).status).toBe(200);
+    expect((await h.call("POST", "/api/units", { as: "SA001", body: { name: "Casifly", code: "CF", businessKind: "other", businessKindOther: "Retail" } })).status).toBe(409);
     expect((await h.call("PATCH", "/api/units/BM", { as: admin, body: { holidays: [{ date: "2026-11-20", name: "Fest" }] } })).status).toBe(200);
     expect((await h.call("PATCH", "/api/units/F6G1", { as: admin, body: { name: "Hack" } })).status).toBe(403);
   });

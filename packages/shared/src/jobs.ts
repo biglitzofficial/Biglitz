@@ -15,7 +15,7 @@ export interface JobDef {
 }
 
 export const JOB_DEFS: readonly JobDef[] = [
-  { name: "lateAlerts", schedule: { kind: "every5min", from: "05:30", to: "14:00" } },
+  { name: "lateAlerts", schedule: { kind: "every5min", from: "05:30", to: "22:30" } },
   { name: "morningSummary", schedule: { kind: "daily", at: "09:45" } },
   { name: "followUpReminder", schedule: { kind: "daily", at: "10:00" } },
   { name: "recurringTasks", schedule: { kind: "daily", at: "00:05" } },

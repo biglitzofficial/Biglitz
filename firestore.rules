@@ -11,7 +11,11 @@ service cloud.firestore {
     function hasRole(r) { return signedIn() && r in me().roles; }
     function isSuper() { return hasRole('superAdmin'); }
     function adminOf(unit) {
-      return isSuper() || (hasRole('admin') && unit in me().adminBusinessIds);
+      return isSuper() || (hasRole('admin') && (
+        unit in me().adminBusinessIds
+        || (exists(/databases/$(database)/documents/businessUnits/$(unit))
+          && get(/databases/$(database)/documents/businessUnits/$(unit)).data.parentCode in me().adminBusinessIds)
+      ));
     }
     function empDoc(id) { return get(/databases/$(database)/documents/employees/$(id)).data; }
     // Manager of the employee: only the people who report to them.

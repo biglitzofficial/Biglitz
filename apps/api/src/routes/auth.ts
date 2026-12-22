@@ -4,7 +4,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { changePinInput, dateIST, loginInput, resetPinInput, validatePin } from "@biglitz/shared";
 import type { AppContext } from "../context.js";
 import type { Actor } from "../access.js";
-import { isAdminOf } from "../access.js";
+import { expandAdminUnits, isAdminOf } from "../access.js";
 import { audit } from "../audit.js";
 import { badRequest, forbidden, HttpError, notFound, unauthorized } from "../http.js";
 import { guard } from "./guard.js";
@@ -54,7 +54,7 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest, opts: {
     const pin = pinSnap.data() as AuthPinDoc | undefined;
     if (pin?.mustChangePin) throw new HttpError(403, "PIN_CHANGE_REQUIRED", "Please set a new PIN before continuing.");
   }
-  return { id: uid, emp };
+  return { id: uid, emp, adminUnitIds: await expandAdminUnits(ctx.db, emp) };
 }
 
 export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void {

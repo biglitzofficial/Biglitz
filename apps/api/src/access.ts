@@ -1,4 +1,5 @@
-import type { Role } from "@biglitz/shared";
+import type { Firestore } from "firebase-admin/firestore";
+import type { BusinessUnit, Role } from "@biglitz/shared";
 import type { EmployeeDoc } from "./types.js";
 import { forbidden } from "./http.js";
 
@@ -6,13 +7,15 @@ import { forbidden } from "./http.js";
 export interface Actor {
   id: string;
   emp: EmployeeDoc;
+  /** Assigned admin units plus franchise children of those units. Empty when the person is not an Admin. */
+  adminUnitIds: string[];
 }
 
 const has = (a: Actor, role: Role): boolean => a.emp.roles.includes(role);
 
 export const isSuperAdmin = (a: Actor): boolean => has(a, "superAdmin");
 export const isAdminOf = (a: Actor, unit: string): boolean =>
-  isSuperAdmin(a) || (has(a, "admin") && a.emp.adminBusinessIds.includes(unit));
+  isSuperAdmin(a) || (has(a, "admin") && a.adminUnitIds.includes(unit));
 export const isAnyAdmin = (a: Actor): boolean => isSuperAdmin(a) || has(a, "admin");
 export const isManager = (a: Actor): boolean => has(a, "manager");
 
@@ -51,8 +54,21 @@ export function canApprovePayroll(a: Actor, unit: string): boolean {
   return isSuperAdmin(a) || (isAdminOf(a, unit) && a.emp.canApprovePayrollFor.includes(unit));
 }
 
-/** Business units an actor administers; null = all (Super Admin). */
+/** Business units an actor administers; null = all (Super Admin). Includes franchise children of a parent they admin. */
 export function adminUnits(a: Actor): string[] | null {
   if (isSuperAdmin(a)) return null;
-  return has(a, "admin") ? a.emp.adminBusinessIds : [];
+  return has(a, "admin") ? a.adminUnitIds : [];
+}
+
+/** Assigned admin units, plus any unit whose `parentCode` is one of those assigned units. */
+export async function expandAdminUnits(db: Firestore, emp: EmployeeDoc): Promise<string[]> {
+  if (!emp.roles.includes("admin")) return [];
+  const assigned = emp.adminBusinessIds;
+  if (assigned.length === 0) return [];
+  const snaps = await db.collection("businessUnits").get();
+  const children = snaps.docs
+    .map((d) => d.data() as BusinessUnit)
+    .filter((u) => !!u.parentCode && assigned.includes(u.parentCode))
+    .map((u) => u.code);
+  return [...new Set([...assigned, ...children])];
 }

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Biglitz Team</string>
+    <string name="title_activity_main">Biglitz Team</string>
+    <string name="package_name">in.biglitz.team</string>
+    <string name="custom_url_scheme">in.biglitz.team</string>
+</resources>

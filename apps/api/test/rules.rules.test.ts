@@ -72,6 +72,10 @@ beforeEach(async () => {
     await setDoc(doc(db, "leaderboards/BM_2026-11"), { unit: "BM", entries: [] });
     await setDoc(doc(db, "leaderboards/F6G1_2026-11"), { unit: "F6G1", entries: [] });
     await setDoc(doc(db, "payrollRuns/BM_2026-11"), { unit: "BM" });
+    await setDoc(doc(db, "businessUnits/BM"), { code: "BM", parentCode: null });
+    await setDoc(doc(db, "businessUnits/BM01"), { code: "BM01", parentCode: "BM" });
+    await setDoc(doc(db, "employees/FRAN"), emp("FRAN", { businessId: "BM01" }));
+    await setDoc(doc(db, "employeePay/FRAN"), { committedPaise: 1_000_000 });
     await setDoc(doc(db, "auditLogs/x"), { action: "x" });
   });
 });
@@ -144,6 +148,9 @@ describe("admin and super admin", () => {
     await assertFails(getDoc(doc(as("ADM_F"), "employeePay/A")));
     await assertFails(getDoc(doc(as("ADM_F"), "employees/A")));
     await assertFails(getDoc(doc(as("ADM_F"), "payrollRuns/BM_2026-11")));
+    await assertSucceeds(getDoc(doc(as("ADM"), "employees/FRAN")));
+    await assertSucceeds(getDoc(doc(as("ADM"), "employeePay/FRAN")));
+    await assertFails(getDoc(doc(as("ADM_F"), "employees/FRAN")));
   });
 
   it("nobody reads authPins; only the super admin reads audit logs", async () => {

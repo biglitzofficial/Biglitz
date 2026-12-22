@@ -1,14 +1,14 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MapPicker, mapsEnabled } from "../MapPicker";
 import { get, patch, post, put, uploadToSignedUrl } from "../lib/api";
 import { inr, prettyDate, todayIST, dateTimeIST } from "../lib/format";
-import { salesStyleOf, type SalesStyle } from "@biglitz/shared";
+import { BUSINESS_KIND_LABELS, BUSINESS_KINDS, GYM_DEFAULT_EVENING, GYM_DEFAULT_MORNING, isGymUnit, salesStyleOf, type BusinessKind, type SalesStyle } from "@biglitz/shared";
 import type { BusinessUnit, Employee, Role, SalesCategory } from "../lib/types";
 import { back, go } from "../router";
 import { isSuper, useMe } from "../auth";
 import { AddTask } from "./Tasks";
 import { EmpTarget, Penalties } from "./Team";
-import { Async, Badge, Btn, Card, ErrorBox, Field, Input, Modal, Notice, PageTitle, Select, Stat, Textarea, useAction, useLoad } from "../ui";
+import { Async, Badge, Btn, Card, ErrorBox, Field, Input, Modal, Notice, PageTitle, Select, Stat, Textarea, Toast, useAction, useLoad } from "../ui";
 
 const useUnits = () => useLoad(() => get<{ units: BusinessUnit[] }>("/api/units"), []);
 
@@ -30,7 +30,7 @@ export function Employees() {
           <option value="">All units</option>
           {units.data?.units.map((u) => (
             <option key={u.code} value={u.code}>
-              {u.name}
+              {u.name} ({u.code})
             </option>
           ))}
         </Select>
@@ -44,7 +44,7 @@ export function Employees() {
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="font-medium">{e.name}</div>
-                    <div className="text-xs text-slate-500">
+                    <div className="text-xs text-muted">
                       {e.employeeId} · {e.businessId} · {e.roles.join(", ")}
                     </div>
                   </div>
@@ -57,6 +57,54 @@ export function Employees() {
       </Async>
       {creating && units.data && <CreateEmployee units={units.data.units} isSuperAdmin={isSuper(me)} onClose={() => setCreating(false)} onCreated={(id) => go(`/admin/employees/${id}`)} />}
     </div>
+  );
+}
+
+function GymShiftFields({
+  pattern,
+  morningStart,
+  morningEnd,
+  eveningStart,
+  eveningEnd,
+  onChange,
+}: {
+  pattern: "both" | "morning" | "evening";
+  morningStart: string;
+  morningEnd: string;
+  eveningStart: string;
+  eveningEnd: string;
+  onChange: (p: { pattern?: "both" | "morning" | "evening"; morningStart?: string; morningEnd?: string; eveningStart?: string; eveningEnd?: string }) => void;
+}) {
+  return (
+    <>
+      <Field label="Gym shift">
+        <Select value={pattern} onChange={(e) => onChange({ pattern: e.target.value as "both" | "morning" | "evening" })}>
+          <option value="both">Morning and evening</option>
+          <option value="morning">Morning only (one shift / part time)</option>
+          <option value="evening">Evening only (one shift / part time)</option>
+        </Select>
+      </Field>
+      {pattern !== "evening" && (
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Morning start">
+            <Input type="time" value={morningStart} onChange={(e) => onChange({ morningStart: e.target.value })} />
+          </Field>
+          <Field label="Morning end">
+            <Input type="time" value={morningEnd} onChange={(e) => onChange({ morningEnd: e.target.value })} />
+          </Field>
+        </div>
+      )}
+      {pattern !== "morning" && (
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Evening start">
+            <Input type="time" value={eveningStart} onChange={(e) => onChange({ eveningStart: e.target.value })} />
+          </Field>
+          <Field label="Evening end">
+            <Input type="time" value={eveningEnd} onChange={(e) => onChange({ eveningEnd: e.target.value })} />
+          </Field>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -77,7 +125,7 @@ function BankFields({ v, set }: { v: { holder: string; number: string; ifsc: str
 }
 
 function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: BusinessUnit[]; isSuperAdmin: boolean; onClose: () => void; onCreated: (id: string) => void }) {
-  const [f, setF] = useState({ name: "", mobile: "", tempPin: "", businessId: units[0]?.code ?? "", designation: "", joiningDate: todayIST(), salary: "", target: "", aadhaar: "", requiresSales: true, isManager: false, isAdmin: false });
+  const [f, setF] = useState({ name: "", mobile: "", tempPin: "", businessId: units[0]?.code ?? "", designation: "", joiningDate: todayIST(), salary: "", target: "", aadhaar: "", requiresSales: true, isManager: false, isAdmin: false, gymShiftPattern: "both" as "both" | "morning" | "evening", morningStart: GYM_DEFAULT_MORNING.start, morningEnd: GYM_DEFAULT_MORNING.end, eveningStart: GYM_DEFAULT_EVENING.start, eveningEnd: GYM_DEFAULT_EVENING.end });
   const [bank, setBank] = useState({ holder: "", number: "", ifsc: "" });
   const [adminUnits, setAdminUnits] = useState<string[]>([]);
   const [managerId, setManagerId] = useState("");
@@ -108,6 +156,12 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
         committedSalaryRupees: Number(f.salary || 0),
         monthlyTargetRupees: f.target ? Number(f.target) : null,
         requiresSalesEntry: f.requiresSales,
+        ...(unit && isGymUnit(unit)
+          ? {
+              gymShiftPattern: f.gymShiftPattern,
+              gymShifts: { morning: { start: f.morningStart, end: f.morningEnd }, evening: { start: f.eveningStart, end: f.eveningEnd } },
+            }
+          : {}),
         ...(f.aadhaar ? { aadhaarLast4: f.aadhaar } : {}),
         ...(bank.number ? { bank: { accountHolder: bank.holder, accountNumber: bank.number, ifsc: bank.ifsc } } : {}),
         ...(f.isAdmin ? { adminBusinessIds: adminUnits, canApprovePayrollFor: [] } : {}),
@@ -123,7 +177,7 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
         <Select value={f.businessId} onChange={(e) => set("businessId", e.target.value)}>
           {units.map((u) => (
             <option key={u.code} value={u.code}>
-              {u.name}
+              {u.name} ({u.code})
             </option>
           ))}
         </Select>
@@ -159,6 +213,25 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
       <Field label="Monthly sales target (₹, optional)">
         <Input inputMode="numeric" value={f.target} onChange={(e) => set("target", e.target.value.replace(/\D/g, ""))} />
       </Field>
+      {unit && isGymUnit(unit) && (
+        <GymShiftFields
+          pattern={f.gymShiftPattern}
+          morningStart={f.morningStart}
+          morningEnd={f.morningEnd}
+          eveningStart={f.eveningStart}
+          eveningEnd={f.eveningEnd}
+          onChange={(p) =>
+            setF({
+              ...f,
+              ...(p.pattern !== undefined ? { gymShiftPattern: p.pattern } : {}),
+              ...(p.morningStart !== undefined ? { morningStart: p.morningStart } : {}),
+              ...(p.morningEnd !== undefined ? { morningEnd: p.morningEnd } : {}),
+              ...(p.eveningStart !== undefined ? { eveningStart: p.eveningStart } : {}),
+              ...(p.eveningEnd !== undefined ? { eveningEnd: p.eveningEnd } : {}),
+            })
+          }
+        />
+      )}
       <Field label="Aadhaar last 4 digits">
         <Input inputMode="numeric" maxLength={4} value={f.aadhaar} onChange={(e) => set("aadhaar", e.target.value.replace(/\D/g, ""))} />
       </Field>
@@ -179,7 +252,7 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
                 key={u.code}
                 type="button"
                 onClick={() => setManagerUnits(managerUnits.includes(u.code) ? managerUnits.filter((c) => c !== u.code) : [...managerUnits, u.code])}
-                className={`rounded-lg px-3 py-1.5 text-sm ${managerUnits.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}
+                className={`rounded-lg px-3 py-1.5 text-sm ${managerUnits.includes(u.code) ? "bg-brand font-semibold text-white" : "bg-canvas"}`}
               >
                 {u.name}
               </button>
@@ -196,7 +269,7 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
             <Field label="Units this Admin manages">
               <div className="flex flex-wrap gap-2">
                 {units.map((u) => (
-                  <button key={u.code} type="button" onClick={() => setAdminUnits(adminUnits.includes(u.code) ? adminUnits.filter((x) => x !== u.code) : [...adminUnits, u.code])} className={`rounded-lg px-3 py-1.5 text-sm ${adminUnits.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}>
+                  <button key={u.code} type="button" onClick={() => setAdminUnits(adminUnits.includes(u.code) ? adminUnits.filter((x) => x !== u.code) : [...adminUnits, u.code])} className={`rounded-lg px-3 py-1.5 text-sm ${adminUnits.includes(u.code) ? "bg-brand font-semibold text-white" : "bg-canvas"}`}>
                     {u.code}
                   </button>
                 ))}
@@ -279,17 +352,17 @@ function Documents({ id, onChanged }: { id: string; onChanged: () => void }) {
   return (
     <Card>
       <h2 className="mb-2 font-semibold">Documents</h2>
-      <p className="mb-2 text-xs text-slate-500">Upload Aadhaar front and back (JPG/PNG/PDF). Needed before you can activate a pending employee.</p>
+      <p className="mb-2 text-xs text-muted">Upload Aadhaar front and back (JPG/PNG/PDF). Needed before you can activate a pending employee.</p>
       <Async state={docs}>
         {({ documents }) => (
           <div className="mb-3 space-y-1">
-            {documents.length === 0 && <p className="text-sm text-slate-500">No documents uploaded.</p>}
+            {documents.length === 0 && <p className="text-sm text-muted">No documents uploaded.</p>}
             {documents.map((d) => (
-              <button key={d.docId} type="button" onClick={() => void view(d.docId)} className="flex w-full justify-between rounded-lg bg-slate-100 px-3 py-2 text-sm">
+              <button key={d.docId} type="button" onClick={() => void view(d.docId)} className="flex w-full justify-between rounded-lg bg-canvas px-3 py-2 text-sm">
                 <span>
                   {d.kind === "aadhaarFront" ? "Aadhaar front" : d.kind === "aadhaarBack" ? "Aadhaar back" : `Other${d.remark ? `: ${d.remark}` : ""}`}
                 </span>
-                <span className="text-sky-700">View</span>
+                <span className="text-brand">View</span>
               </button>
             ))}
           </div>
@@ -326,7 +399,7 @@ function AssignTaskCard({ employee }: { employee: Employee }) {
   return (
     <Card>
       <h2 className="mb-2 font-semibold">Assign task</h2>
-      <p className="mb-2 text-xs text-slate-500">Give this person a one-off or recurring task.</p>
+      <p className="mb-2 text-xs text-muted">Give this person a one-off or recurring task.</p>
       <Btn onClick={() => setOpen(true)} className="w-full">
         + Assign task to {employee.name}
       </Btn>
@@ -346,14 +419,14 @@ function Advances({ id }: { id: string }) {
       <Async state={list}>
         {({ advances }) => (
           <div className="mb-3 space-y-1">
-            {advances.length === 0 && <p className="text-sm text-slate-500">No advances.</p>}
+            {advances.length === 0 && <p className="text-sm text-muted">No advances.</p>}
             {advances.map((a) => (
               <div key={a.id} className="flex justify-between text-sm">
                 <span>
                   {prettyDate(a.date)} {a.note && `· ${a.note}`}
                 </span>
                 <span>
-                  {inr(a.amountPaise)} <span className="text-xs text-slate-500">(recovered {inr(a.recoveredPaise)})</span>
+                  {inr(a.amountPaise)} <span className="text-xs text-muted">(recovered {inr(a.recoveredPaise)})</span>
                 </span>
               </div>
             ))}
@@ -396,6 +469,11 @@ type EmpEdit = {
   requiresSales: boolean;
   start: string;
   end: string;
+  gymShiftPattern: "both" | "morning" | "evening";
+  morningStart: string;
+  morningEnd: string;
+  eveningStart: string;
+  eveningEnd: string;
 };
 
 export function EmployeeAdmin({ id }: { id: string }) {
@@ -433,6 +511,11 @@ export function EmployeeAdmin({ id }: { id: string }) {
               requiresSales: e.requiresSalesEntry,
               start: e.shift.start,
               end: e.shift.end,
+              gymShiftPattern: e.gymShiftPattern ?? "both",
+              morningStart: e.gymShifts?.morning.start ?? GYM_DEFAULT_MORNING.start,
+              morningEnd: e.gymShifts?.morning.end ?? GYM_DEFAULT_MORNING.end,
+              eveningStart: e.gymShifts?.evening.start ?? GYM_DEFAULT_EVENING.start,
+              eveningEnd: e.gymShifts?.evening.end ?? GYM_DEFAULT_EVENING.end,
             } satisfies EmpEdit);
           const b = bank ?? { holder: p?.bank?.accountHolder ?? "", number: p?.bank?.accountNumber ?? "", ifsc: p?.bank?.ifsc ?? "" };
           const managers = (team.data?.employees ?? []).filter(
@@ -447,11 +530,11 @@ export function EmployeeAdmin({ id }: { id: string }) {
                 <div className="flex items-start justify-between">
                   <div>
                     <div className="text-lg font-semibold">{e.name}</div>
-                    <div className="text-sm text-slate-600">
+                    <div className="text-sm text-muted">
                       {e.employeeId} · {e.businessId} · {e.mobile}
                     </div>
-                    <div className="text-sm text-slate-600">Joined {prettyDate(e.joiningDate)}{e.exitDate ? ` · Exit ${prettyDate(e.exitDate)}` : ""}</div>
-                    <div className="mt-1 text-xs text-slate-500">Roles: {e.roles.join(", ")}</div>
+                    <div className="text-sm text-muted">Joined {prettyDate(e.joiningDate)}{e.exitDate ? ` · Exit ${prettyDate(e.exitDate)}` : ""}</div>
+                    <div className="mt-1 text-xs text-muted">Roles: {e.roles.join(", ")}</div>
                   </div>
                   <Badge tone={STATUS_TONE[e.status]}>{e.status}</Badge>
                 </div>
@@ -487,7 +570,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
 
               <Card>
                 <h2 className="mb-2 font-semibold">Details</h2>
-                <p className="mb-2 text-xs text-slate-500">Change company, role, name, salary and more. A reason is required for every save.</p>
+                <p className="mb-2 text-xs text-muted">Change company, role, name, salary and more. A reason is required for every save.</p>
                 <div className="space-y-3">
                   <Field label="Name">
                     <Input value={f.name} onChange={(ev) => setEdit({ ...f, name: ev.target.value })} />
@@ -517,7 +600,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
                       </label>
                       {f.isManager && (
                         <div className="w-full">
-                          <div className="mb-1 text-xs text-slate-500">Also manager of</div>
+                          <div className="mb-1 text-xs text-muted">Also manager of</div>
                           <div className="flex flex-wrap gap-2">
                             {(units.data?.units ?? []).filter((u) => u.code !== f.businessId).map((u) => (
                               <button
@@ -531,7 +614,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
                                       : [...f.managerBusinessIds, u.code],
                                   })
                                 }
-                                className={`rounded-lg px-3 py-1.5 text-sm ${f.managerBusinessIds.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}
+                                className={`rounded-lg px-3 py-1.5 text-sm ${f.managerBusinessIds.includes(u.code) ? "bg-brand font-semibold text-white" : "bg-canvas"}`}
                               >
                                 {u.name}
                               </button>
@@ -545,7 +628,7 @@ export function EmployeeAdmin({ id }: { id: string }) {
                         </label>
                       )}
                     </div>
-                    {!isSuper(me) && <p className="mt-1 text-xs text-slate-500">Only Super Admin can grant Admin.</p>}
+                    {!isSuper(me) && <p className="mt-1 text-xs text-muted">Only Super Admin can grant Admin.</p>}
                   </Field>
                   <Field label="Reports to">
                     <Select value={f.managerId} onChange={(ev) => setEdit({ ...f, managerId: ev.target.value })}>
@@ -557,14 +640,34 @@ export function EmployeeAdmin({ id }: { id: string }) {
                       ))}
                     </Select>
                   </Field>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="Shift start">
-                      <Input type="time" value={f.start} onChange={(ev) => setEdit({ ...f, start: ev.target.value })} />
-                    </Field>
-                    <Field label="Shift end">
-                      <Input type="time" value={f.end} onChange={(ev) => setEdit({ ...f, end: ev.target.value })} />
-                    </Field>
-                  </div>
+                  {(units.data?.units ?? []).find((u) => u.code === f.businessId && isGymUnit(u)) ? (
+                    <GymShiftFields
+                      pattern={f.gymShiftPattern}
+                      morningStart={f.morningStart}
+                      morningEnd={f.morningEnd}
+                      eveningStart={f.eveningStart}
+                      eveningEnd={f.eveningEnd}
+                      onChange={(p) =>
+                        setEdit({
+                          ...f,
+                          ...(p.pattern !== undefined ? { gymShiftPattern: p.pattern } : {}),
+                          ...(p.morningStart !== undefined ? { morningStart: p.morningStart } : {}),
+                          ...(p.morningEnd !== undefined ? { morningEnd: p.morningEnd } : {}),
+                          ...(p.eveningStart !== undefined ? { eveningStart: p.eveningStart } : {}),
+                          ...(p.eveningEnd !== undefined ? { eveningEnd: p.eveningEnd } : {}),
+                        })
+                      }
+                    />
+                  ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Field label="Shift start">
+                        <Input type="time" value={f.start} onChange={(ev) => setEdit({ ...f, start: ev.target.value })} />
+                      </Field>
+                      <Field label="Shift end">
+                        <Input type="time" value={f.end} onChange={(ev) => setEdit({ ...f, end: ev.target.value })} />
+                      </Field>
+                    </div>
+                  )}
                   <Field label="Committed monthly salary (₹)">
                     <Input inputMode="numeric" value={f.salary} onChange={(ev) => setEdit({ ...f, salary: ev.target.value.replace(/\D/g, "") })} />
                   </Field>
@@ -590,7 +693,12 @@ export function EmployeeAdmin({ id }: { id: string }) {
                           managerId: f.managerId || null,
                           roles,
                           managerBusinessIds: f.isManager ? f.managerBusinessIds : [],
-                          shift: { start: f.start, end: f.end },
+                          ...((units.data?.units ?? []).some((u) => u.code === f.businessId && isGymUnit(u))
+                            ? {
+                                gymShiftPattern: f.gymShiftPattern,
+                                gymShifts: { morning: { start: f.morningStart, end: f.morningEnd }, evening: { start: f.eveningStart, end: f.eveningEnd } },
+                              }
+                            : { shift: { start: f.start, end: f.end } }),
                           committedSalaryRupees: Number(f.salary || 0),
                           requiresSalesEntry: f.requiresSales,
                           ...(f.aadhaar.length === 4 ? { aadhaarLast4: f.aadhaar } : {}),
@@ -662,7 +770,7 @@ function SuperAdminRoles({ employee, onSaved }: { employee: Employee; onSaved: (
       <h2 className="mb-2 font-semibold">Roles & access (Super Admin)</h2>
       <div className="mb-2 flex gap-2">
         {(["staff", "manager", "admin"] as Role[]).map((r) => (
-          <button key={r} type="button" onClick={() => toggleRole(r)} className={`rounded-lg px-3 py-1.5 text-sm ${roles.includes(r) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}>
+          <button key={r} type="button" onClick={() => toggleRole(r)} className={`rounded-lg px-3 py-1.5 text-sm ${roles.includes(r) ? "bg-brand font-semibold text-white" : "bg-canvas"}`}>
             {r}
           </button>
         ))}
@@ -672,7 +780,7 @@ function SuperAdminRoles({ employee, onSaved }: { employee: Employee; onSaved: (
           <Field label="Units this Admin manages">
             <div className="flex flex-wrap gap-2">
               {units.data?.units.map((u) => (
-                <button key={u.code} type="button" onClick={() => toggle(adminUnits, setAdminUnits, u.code)} className={`rounded-lg px-3 py-1.5 text-sm ${adminUnits.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}>
+                <button key={u.code} type="button" onClick={() => toggle(adminUnits, setAdminUnits, u.code)} className={`rounded-lg px-3 py-1.5 text-sm ${adminUnits.includes(u.code) ? "bg-brand font-semibold text-white" : "bg-canvas"}`}>
                   {u.code}
                 </button>
               ))}
@@ -681,7 +789,7 @@ function SuperAdminRoles({ employee, onSaved }: { employee: Employee; onSaved: (
           <Field label="May approve payroll for">
             <div className="flex flex-wrap gap-2">
               {units.data?.units.map((u) => (
-                <button key={u.code} type="button" onClick={() => toggle(approve, setApprove, u.code)} className={`rounded-lg px-3 py-1.5 text-sm ${approve.includes(u.code) ? "bg-ink font-semibold text-sun" : "bg-slate-100"}`}>
+                <button key={u.code} type="button" onClick={() => toggle(approve, setApprove, u.code)} className={`rounded-lg px-3 py-1.5 text-sm ${approve.includes(u.code) ? "bg-brand font-semibold text-white" : "bg-canvas"}`}>
                   {u.code}
                 </button>
               ))}
@@ -769,16 +877,33 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
   const [end, setEnd] = useState(unit.defaultShift.end);
   const [cats, setCats] = useState<SalesCategory[]>(unit.salesCategories);
   const [salesStyle, setSalesStyle] = useState<SalesStyle>(salesStyleOf(unit));
+  const [businessKind, setBusinessKind] = useState<BusinessKind | "">(unit.businessKind ?? "");
+  const [businessKindOther, setBusinessKindOther] = useState(unit.businessKindOther ?? "");
   const [holidays, setHolidays] = useState(unit.holidays);
   const [reason, setReason] = useState("");
   const { busy, error, run } = useAction();
   const [saved, setSaved] = useState(false);
+  const [toast, setToast] = useState<{ message: string; tone: "ok" | "error" } | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 3200);
+    return () => window.clearTimeout(t);
+  }, [toast]);
 
   const setCat = (i: number, p: Partial<SalesCategory>) => setCats(cats.map((c, j) => (j === i ? { ...c, ...p } : c)));
   const addCat = () => setCats([...cats, { id: `cat${Date.now().toString(36)}`, name: "", type: "amount", active: true, order: cats.length }]);
 
-  const save = () =>
-    run(async () => {
+  const save = () => {
+    if (!reason.trim()) {
+      setToast({ message: "Enter a reason for change, then tap Save unit.", tone: "error" });
+      return;
+    }
+    if (businessKind === "other" && !businessKindOther.trim()) {
+      setToast({ message: "Enter the other business type name.", tone: "error" });
+      return;
+    }
+    void run(async () => {
       await patch(`/api/units/${unit.code}`, {
         name,
         active,
@@ -786,13 +911,19 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
         ...(lat && lng ? { location: { lat: Number(lat), lng: Number(lng), radiusMeters: Number(radius) } } : {}),
         salesCategories: cats.map((c, i) => ({ ...c, order: i })),
         salesStyle,
+        ...(businessKind ? { businessKind, businessKindOther: businessKind === "other" ? businessKindOther : null } : {}),
         holidays,
         reason,
       });
       setReason("");
       setSaved(true);
+      setToast({ message: `${unit.name} saved.`, tone: "ok" });
       onSaved();
+      return true;
+    }).then((ok) => {
+      if (ok !== true) setToast({ message: "Could not save this unit. Check the error on the form.", tone: "error" });
     });
+  };
 
   const useMyLocation = () =>
     navigator.geolocation.getCurrentPosition((p) => {
@@ -825,20 +956,37 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
       <h2 className="mb-2 font-semibold">
         {unit.name} ({unit.code})
       </h2>
+      {unit.parentCode && <p className="mb-2 text-xs text-muted">Franchise of {unit.parentCode === "BM" ? "Boys Mobiles" : unit.parentCode}</p>}
       <div className="space-y-3">
         <Field label="Name">
           <Input value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
+        <Field label="Business type">
+          <Select value={businessKind} onChange={(e) => setBusinessKind(e.target.value as BusinessKind | "")}>
+            <option value="">Not set</option>
+            {BUSINESS_KINDS.map((k) => (
+              <option key={k} value={k}>
+                {BUSINESS_KIND_LABELS[k]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {businessKind === "other" && (
+          <Field label="Other business type">
+            <Input value={businessKindOther} onChange={(e) => setBusinessKindOther(e.target.value)} />
+          </Field>
+        )}
+        {businessKind === "gym" && <p className="text-xs text-muted">Gym units use morning and evening shifts. Dual shifts apply only after this type is saved.</p>}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
         </label>
         <Field label="Google Maps location (paste a Maps link or coordinates)">
           <Input placeholder="https://www.google.com/maps/@11.1085,77.3411,17z   or   11.1085, 77.3411" value={mapText} onChange={(e) => applyMapText(e.target.value)} />
         </Field>
-        {mapMsg && <p className="text-xs text-slate-600">{mapMsg}</p>}
+        {mapMsg && <p className="text-xs text-muted">{mapMsg}</p>}
         {mapsEnabled && (
           <div>
-            <div className="mb-1 text-xs text-slate-600">Click the map (or drag the pin) on the shop entrance.</div>
+            <div className="mb-1 text-xs text-muted">Click the map (or drag the pin) on the shop entrance.</div>
             <MapPicker
               lat={lat ? Number(lat) : null}
               lng={lng ? Number(lng) : null}
@@ -862,14 +1010,14 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
           </Field>
         </div>
         <div className="flex flex-wrap gap-4">
-          <button type="button" onClick={useMyLocation} className="text-sm text-sky-700 underline">
+          <button type="button" onClick={useMyLocation} className="text-sm text-brand underline">
             Use my current location
           </button>
-          <a href="https://www.google.com/maps" target="_blank" rel="noreferrer" className="text-sm text-sky-700 underline">
+          <a href="https://www.google.com/maps" target="_blank" rel="noreferrer" className="text-sm text-brand underline">
             Open Google Maps to find the shop
           </a>
           {lat && lng && (
-            <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer" className="text-sm text-sky-700 underline">
+            <a href={`https://www.google.com/maps?q=${lat},${lng}`} target="_blank" rel="noreferrer" className="text-sm text-brand underline">
               Open in Google Maps (check pin)
             </a>
           )}
@@ -892,7 +1040,7 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
         </Field>
 
         <div>
-          <div className="mb-1 text-xs font-medium text-slate-600">Sales categories</div>
+          <div className="mb-1 text-xs font-medium text-muted">Sales categories</div>
           <div className="space-y-2">
             {cats.map((c, i) => (
               <div key={c.id} className="flex items-center gap-2">
@@ -907,13 +1055,13 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
               </div>
             ))}
           </div>
-          <button type="button" onClick={addCat} className="mt-1 text-sm text-sky-700 underline">
+          <button type="button" onClick={addCat} className="mt-1 text-sm text-brand underline">
             + Add category
           </button>
         </div>
 
         <div>
-          <div className="mb-1 text-xs font-medium text-slate-600">Holidays</div>
+          <div className="mb-1 text-xs font-medium text-muted">Holidays</div>
           {holidays.map((h, i) => (
             <div key={i} className="mb-1 flex gap-2">
               <Input type="date" value={h.date} onChange={(e) => setHolidays(holidays.map((x, j) => (j === i ? { ...x, date: e.target.value } : x)))} />
@@ -923,19 +1071,20 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
               </button>
             </div>
           ))}
-          <button type="button" onClick={() => setHolidays([...holidays, { date: todayIST(), name: "" }])} className="text-sm text-sky-700 underline">
+          <button type="button" onClick={() => setHolidays([...holidays, { date: todayIST(), name: "" }])} className="text-sm text-brand underline">
             + Add holiday
           </button>
         </div>
 
-        <Field label="Reason for change (required)">
+        <Field label="Reason for change (required)" hint="Type a reason, then tap Save unit.">
           <Input value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
         <ErrorBox message={error} />
         {saved && <Notice tone="ok">Saved.</Notice>}
-        <Btn disabled={busy || !reason.trim()} onClick={() => void save()} className="w-full">
-          Save unit
+        <Btn disabled={busy} onClick={() => save()} className="w-full">
+          {busy ? "Saving…" : "Save unit"}
         </Btn>
+        <Toast message={toast?.message ?? null} tone={toast?.tone ?? "ok"} />
       </div>
     </Card>
   );
@@ -952,7 +1101,7 @@ function LostReasons() {
         {({ reasons }) => (
           <div className="space-y-2">
             <Textarea rows={6} value={text ?? reasons.join("\n")} onChange={(e) => setText(e.target.value)} />
-            <p className="text-xs text-slate-500">One reason per line. "Other" is always kept.</p>
+            <p className="text-xs text-muted">One reason per line. "Other" is always kept.</p>
             <ErrorBox message={error} />
             <Btn
               kind="ghost"
@@ -974,11 +1123,46 @@ function LostReasons() {
   );
 }
 
+function AddFranchise({ units }: { units: ReturnType<typeof useUnits> }) {
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const { busy, error, run } = useAction();
+  return (
+    <Card>
+      <h2 className="mb-2 font-semibold">Add a Boys Mobiles franchise</h2>
+      <p className="mb-2 text-xs text-muted">Starts blank. Set GPS, categories and the franchise Admin after it is created. Code is 2–6 characters, for example BM01.</p>
+      <div className="space-y-2">
+        <div className="flex gap-2">
+          <Input placeholder="Code (e.g. BM01)" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="!w-32" />
+          <Input placeholder="Franchise name" value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <Btn
+          kind="ghost"
+          disabled={busy || !code || !name}
+          onClick={() =>
+            void run(async () => {
+              await post("/api/units", { code, name, businessKind: "boysMobiles", parentCode: "BM" });
+              setCode("");
+              setName("");
+              units.reload();
+            })
+          }
+        >
+          Add franchise
+        </Btn>
+      </div>
+      <ErrorBox message={error} />
+    </Card>
+  );
+}
+
 export function Units() {
   const me = useMe();
   const units = useUnits();
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [businessKind, setBusinessKind] = useState<BusinessKind | "">("");
+  const [businessKindOther, setBusinessKindOther] = useState("");
   const { busy, error, run } = useAction();
   return (
     <div className="space-y-3">
@@ -993,20 +1177,34 @@ export function Units() {
         )}
       </Async>
       <LostReasons />
+      {isSuper(me) && <AddFranchise units={units} />}
       {isSuper(me) && (
         <Card>
           <h2 className="mb-2 font-semibold">Add a business unit</h2>
-          <div className="flex gap-2">
-            <Input placeholder="Code (e.g. XY)" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="!w-28" />
-            <Input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <Input placeholder="Code (e.g. XY)" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="!w-28" />
+              <Input placeholder="Name" value={name} onChange={(e) => setName(e.target.value)} />
+            </div>
+            <Select value={businessKind} onChange={(e) => setBusinessKind(e.target.value as BusinessKind | "")}>
+              <option value="">Business type</option>
+              {BUSINESS_KINDS.map((k) => (
+                <option key={k} value={k}>
+                  {BUSINESS_KIND_LABELS[k]}
+                </option>
+              ))}
+            </Select>
+            {businessKind === "other" && <Input placeholder="Other business type" value={businessKindOther} onChange={(e) => setBusinessKindOther(e.target.value)} />}
             <Btn
               kind="ghost"
-              disabled={busy || !code || !name}
+              disabled={busy || !code || !name || !businessKind || (businessKind === "other" && !businessKindOther.trim())}
               onClick={() =>
                 void run(async () => {
-                  await post("/api/units", { code, name });
+                  await post("/api/units", { code, name, businessKind, ...(businessKind === "other" ? { businessKindOther } : {}) });
                   setCode("");
                   setName("");
+                  setBusinessKind("");
+                  setBusinessKindOther("");
                   units.reload();
                 })
               }
@@ -1041,18 +1239,18 @@ export function Audit() {
               <Card key={x.id} onClick={() => setOpen(open === x.id ? null : x.id)}>
                 <div className="flex justify-between text-sm">
                   <b>{x.action}</b>
-                  <span className="text-xs text-slate-500">{dateTimeIST(x.at)}</span>
+                  <span className="text-xs text-muted">{dateTimeIST(x.at)}</span>
                 </div>
-                <div className="text-xs text-slate-600">
+                <div className="text-xs text-muted">
                   {x.actorId} → {x.entity}/{x.entityId}
                   {x.reason ? ` · ${x.reason}` : ""}
                 </div>
                 {open === x.id && (
-                  <pre className="mt-2 overflow-x-auto rounded bg-slate-100 p-2 text-xs">{JSON.stringify({ before: x.before, after: x.after }, null, 2)}</pre>
+                  <pre className="mt-2 overflow-x-auto rounded bg-canvas p-2 text-xs">{JSON.stringify({ before: x.before, after: x.after }, null, 2)}</pre>
                 )}
               </Card>
             ))}
-            {l.length === 0 && <p className="p-4 text-center text-sm text-slate-500">Nothing logged.</p>}
+            {l.length === 0 && <p className="p-4 text-center text-sm text-muted">Nothing logged.</p>}
           </div>
         )}
       </Async>
@@ -1074,37 +1272,72 @@ interface OverviewUnit {
   payroll: { month: string; salary: string; incentive: string } | null;
 }
 
+interface OverviewGroup {
+  parentCode: string | null;
+  name: string;
+  totals: { present: number; late: number; absent: number; onLeave: number; tasks: { assigned: number; done: number }; followUpsDue: number } | null;
+  units: OverviewUnit[];
+}
+
+function OverviewUnitCard({ u }: { u: OverviewUnit }) {
+  return (
+    <Card>
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="font-semibold">
+          {u.name} ({u.unit})
+        </h2>
+        {u.payroll && (
+          <button type="button" onClick={() => go(`/admin/payroll?unit=${u.unit}&month=${u.payroll?.month}`)}>
+            <Badge tone={u.payroll.salary === "draft" ? "amber" : "green"}>
+              Payroll {u.payroll.salary}/{u.payroll.incentive}
+            </Badge>
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-4 gap-2 text-center">
+        <Stat label="Present" value={u.present} tone="green" onClick={() => go(`/team/today`)} />
+        <Stat label="Late" value={u.late} tone={u.late ? "red" : undefined} onClick={() => go(`/team/today`)} />
+        <Stat label="Absent" value={u.absent} tone={u.absent ? "red" : undefined} onClick={() => go(`/team/today`)} />
+        <Stat label="Leave" value={u.onLeave} onClick={() => go(`/team/leave`)} />
+      </div>
+      <div className="mt-2 text-sm text-muted">
+        Tasks {u.tasks.done}/{u.tasks.assigned} · Follow-ups due {u.followUpsDue}
+      </div>
+    </Card>
+  );
+}
+
 export function Overview() {
-  const d = useLoad(() => get<{ dateIST: string; units: OverviewUnit[] }>("/api/dashboard/overview"), []);
+  const d = useLoad(() => get<{ dateIST: string; units: OverviewUnit[]; groups?: OverviewGroup[] }>("/api/dashboard/overview"), []);
   return (
     <div className="space-y-3">
       <PageTitle>All business units</PageTitle>
       <Async state={d}>
-        {({ units }) => (
+        {({ units, groups }) => (
           <div className="space-y-3">
-            {units.map((u) => (
-              <Card key={u.unit}>
-                <div className="mb-2 flex items-center justify-between">
-                  <h2 className="font-semibold">{u.name}</h2>
-                  {u.payroll && (
-                    <button type="button" onClick={() => go(`/admin/payroll?unit=${u.unit}&month=${u.payroll?.month}`)}>
-                      <Badge tone={u.payroll.salary === "draft" ? "amber" : "green"}>
-                        Payroll {u.payroll.salary}/{u.payroll.incentive}
-                      </Badge>
-                    </button>
-                  )}
+            {(groups ?? units.map((u) => ({ parentCode: null, name: u.name, totals: null, units: [u] }))).map((g) =>
+              g.totals ? (
+                <div key={g.parentCode ?? g.name} className="space-y-3">
+                  <Card>
+                    <h2 className="mb-2 font-semibold">{g.name}</h2>
+                    <div className="grid grid-cols-4 gap-2 text-center">
+                      <Stat label="Present" value={g.totals.present} tone="green" />
+                      <Stat label="Late" value={g.totals.late} tone={g.totals.late ? "red" : undefined} />
+                      <Stat label="Absent" value={g.totals.absent} tone={g.totals.absent ? "red" : undefined} />
+                      <Stat label="Leave" value={g.totals.onLeave} />
+                    </div>
+                    <div className="mt-2 text-sm text-muted">
+                      Tasks {g.totals.tasks.done}/{g.totals.tasks.assigned} · Follow-ups due {g.totals.followUpsDue}
+                    </div>
+                  </Card>
+                  {g.units.map((u) => (
+                    <OverviewUnitCard key={u.unit} u={u} />
+                  ))}
                 </div>
-                <div className="grid grid-cols-4 gap-2 text-center">
-                  <Stat label="Present" value={u.present} tone="green" onClick={() => go(`/team/today`)} />
-                  <Stat label="Late" value={u.late} tone={u.late ? "red" : undefined} onClick={() => go(`/team/today`)} />
-                  <Stat label="Absent" value={u.absent} tone={u.absent ? "red" : undefined} onClick={() => go(`/team/today`)} />
-                  <Stat label="Leave" value={u.onLeave} onClick={() => go(`/team/leave`)} />
-                </div>
-                <div className="mt-2 text-sm text-slate-600">
-                  Tasks {u.tasks.done}/{u.tasks.assigned} · Follow-ups due {u.followUpsDue}
-                </div>
-              </Card>
-            ))}
+              ) : (
+                g.units.map((u) => <OverviewUnitCard key={u.unit} u={u} />)
+              ),
+            )}
           </div>
         )}
       </Async>

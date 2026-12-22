@@ -12,9 +12,9 @@ interface Day {
 
 const COLORS: Record<string, string> = {
   onTime: "bg-emerald-500 text-white",
-  present: "bg-emerald-300 text-slate-900",
-  late: "bg-amber-400 text-slate-900",
-  earlyLeave: "bg-amber-300 text-slate-900",
+  present: "bg-emerald-300 text-ink",
+  late: "bg-amber-400 text-ink",
+  earlyLeave: "bg-amber-300 text-ink",
   halfDay: "bg-sky-400 text-white",
   missingPunchOut: "bg-orange-400 text-white",
   approvedLeave: "bg-violet-400 text-white",
@@ -44,10 +44,10 @@ interface DayDetail {
 function PunchPin({ label, p }: { label: string; p: NonNullable<DayDetail["attendance"]["punchIn"]> }) {
   return (
     <div className="space-y-1">
-      <div className="text-xs font-semibold text-slate-600">{label}</div>
+      <div className="text-xs font-semibold text-muted">{label}</div>
       {p.selfieUrl && <img src={p.selfieUrl} alt={`${label} selfie`} className="aspect-[3/4] w-full rounded-xl object-cover" />}
-      <div className="text-xs text-slate-600">{Math.round(p.distanceMeters)} m from the location</div>
-      <a className="text-xs text-sky-700 underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`}>
+      <div className="text-xs text-muted">{Math.round(p.distanceMeters)} m from the location</div>
+      <a className="text-xs text-brand underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps?q=${p.lat},${p.lng}`}>
         Open map pin
       </a>
     </div>
@@ -80,7 +80,7 @@ function DayModal({ employeeId, date, canCorrect, onClose, onChanged }: { employ
 
   return (
     <Modal title={prettyDate(date)} onClose={onClose}>
-      {d.error ? <p className="text-sm text-slate-500">No punch record for this day.</p> : null}
+      {d.error ? <p className="text-sm text-muted">No punch record for this day.</p> : null}
       <Async state={{ data: d.data, error: null, loading: d.loading }}>
         {({ attendance: a }) => (
           <div className="space-y-3">
@@ -92,7 +92,7 @@ function DayModal({ employeeId, date, canCorrect, onClose, onChanged }: { employ
               {a.punchOut && <PunchPin label="Punch out" p={a.punchOut} />}
             </div>
             {a.corrections.map((c, i) => (
-              <div key={i} className="text-xs text-slate-500">
+              <div key={i} className="text-xs text-muted">
                 Corrected by {c.by}: {c.reason}
               </div>
             ))}
@@ -157,7 +157,7 @@ export function CalendarView({ employeeId, canCorrect = false }: { employeeId?: 
           const cells: Array<number | null> = [...Array<null>(firstWeekday).fill(null), ...Array.from({ length: lastDay }, (_, i) => i + 1)];
           return (
             <Card>
-              <div className="mb-1 grid grid-cols-7 text-center text-xs text-slate-500">
+              <div className="mb-1 grid grid-cols-7 text-center text-xs text-muted">
                 {["S", "M", "T", "W", "T", "F", "S"].map((d, i) => (
                   <div key={i}>{d}</div>
                 ))}
@@ -167,7 +167,7 @@ export function CalendarView({ employeeId, canCorrect = false }: { employeeId?: 
                   if (n === null) return <div key={`b${i}`} />;
                   const date = `${month}-${String(n).padStart(2, "0")}`;
                   const day = byDate.get(date);
-                  const cls = day ? (COLORS[day.status] ?? "bg-slate-200") : date > todayIST() ? "bg-slate-50 text-slate-300" : "bg-slate-100 text-slate-400";
+                  const cls = day ? (COLORS[day.status] ?? "bg-canvas") : date > todayIST() ? "bg-canvas text-muted/50" : "bg-canvas text-muted";
                   const clickable = !!day && (!!employeeId || day.status !== "absent");
                   return (
                     <button
@@ -184,7 +184,7 @@ export function CalendarView({ employeeId, canCorrect = false }: { employeeId?: 
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {LEGEND.map(([k, label]) => (
-                  <span key={k} className="flex items-center gap-1 text-xs text-slate-600">
+                  <span key={k} className="flex items-center gap-1 text-xs text-muted">
                     <span className={`inline-block h-3 w-3 rounded ${COLORS[k]?.split(" ")[0]}`} />
                     {label}
                   </span>

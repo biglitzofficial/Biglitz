@@ -53,7 +53,7 @@ export function SalesForm({ data, onSaved }: { data: TodaySales; onSaved: () => 
       {style === "package" && <p className="text-sm font-medium text-ink">Enter the package and its price.</p>}
       {data.categories.map((c) =>
         c.type === "amount" ? (
-          <div key={c.id} className="space-y-2 rounded-2xl border-2 border-ink p-3">
+          <div key={c.id} className="space-y-2 rounded-2xl border border-line p-3">
             <div className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink/45">{style === "package" ? "Package" : style === "product" ? "Product" : "Category"}</div>
             <div className="text-sm font-semibold text-ink">{c.name}</div>
             <div className={style === "package" ? "" : "grid grid-cols-2 gap-2"}>
@@ -109,7 +109,7 @@ export function SalesToday() {
             <div className="space-y-3">
               {d.entry && (
                 <Card>
-                  <div className="text-xs text-slate-500">Submitted today</div>
+                  <div className="text-xs text-muted">Submitted today</div>
                   {d.categories.map((c) => (
                     <div key={c.id} className="flex justify-between text-sm">
                       <span>{c.name}</span>
@@ -125,7 +125,7 @@ export function SalesToday() {
               <Card>
                 <SalesForm data={d} onSaved={s.reload} />
               </Card>
-              <p className="text-xs text-slate-500">You can edit today&apos;s entry until midnight. After that, ask your Manager.</p>
+              <p className="text-xs text-muted">You can edit today&apos;s entry until midnight. After that, ask your Manager.</p>
             </div>
           )
         }

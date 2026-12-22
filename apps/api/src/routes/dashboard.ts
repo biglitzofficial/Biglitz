@@ -12,6 +12,7 @@ import {
   minutesOfDayIST,
   parseTimeOfDay,
   salarySoFar,
+  gymIsLatePunchIn,
   type BusinessUnit,
 } from "@biglitz/shared";
 import type { AppContext } from "../context.js";
@@ -50,7 +51,7 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
       ctx.db.collection("dailySales").doc(salesId(emp.employeeId, today)).get(),
       ctx.db.collection("employeePay").doc(emp.employeeId).get(),
       ctx.db.collection("scores").doc(`${emp.employeeId}_${month}`).get(),
-      loadDayDetails(ctx, emp, eligibleDates(emp, month, today), today),
+      loadDayDetails(ctx, emp, eligibleDates(emp, month, today), today, now),
       ctx.db.collection("penalties").where("employeeId", "==", emp.employeeId).get(),
       ctx.db.collection("employeeTargets").doc(emp.employeeId).get(),
       ctx.db.collection("businessUnits").doc(emp.businessId).get(),
@@ -63,7 +64,7 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
     const pay = paySnap.data() as EmployeePayDoc;
     const presentSoFar = throughToday.reduce((s, d) => s + d.present, 0);
     const prior = eligibleDates(emp, month, yesterday);
-    const todayCounted = att?.punchInAt ? 1 : 0;
+    const todayCounted = throughToday.find((d) => d.date === today)?.present ?? (att?.punchInAt ? 1 : 0);
     const remaining = Math.max(0, E - prior.length - todayCounted);
     const priorPresent = throughToday.filter((d) => d.date <= yesterday).reduce((s, d) => s + d.present, 0);
     const leaveUsed = Math.max(0, prior.length - priorPresent);
@@ -248,7 +249,37 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
         payroll: run.exists ? { month: prevMonthKey, salary: (run.data() as PayrollRun).salaryStatus, incentive: (run.data() as PayrollRun).incentiveStatus } : null,
       };
     }));
-    return { dateIST: today, units: out };
+    const byCode = new Map(out.map((row) => [row.unit, row]));
+    const groups: Array<{
+      parentCode: string | null;
+      name: string;
+      totals: { present: number; late: number; absent: number; onLeave: number; tasks: { assigned: number; done: number }; followUpsDue: number } | null;
+      units: typeof out;
+    }> = [];
+    for (const u of units.filter((x) => !x.parentCode)) {
+      const children = units.filter((x) => x.parentCode === u.code).sort((a, b) => a.code.localeCompare(b.code));
+      const members = [u, ...children].map((x) => byCode.get(x.code)).filter((row): row is (typeof out)[number] => !!row);
+      const grouped = u.code === "BM" || children.length > 0;
+      groups.push({
+        parentCode: grouped ? u.code : null,
+        name: grouped ? (u.code === "BM" ? "Boys Mobiles" : u.name) : u.name,
+        totals: grouped
+          ? {
+              present: members.reduce((n, r) => n + r.present, 0),
+              late: members.reduce((n, r) => n + r.late, 0),
+              absent: members.reduce((n, r) => n + r.absent, 0),
+              onLeave: members.reduce((n, r) => n + r.onLeave, 0),
+              tasks: {
+                assigned: members.reduce((n, r) => n + r.tasks.assigned, 0),
+                done: members.reduce((n, r) => n + r.tasks.done, 0),
+              },
+              followUpsDue: members.reduce((n, r) => n + r.followUpsDue, 0),
+            }
+          : null,
+        units: members,
+      });
+    }
+    return { dateIST: today, units: out, groups };
   });
 
   const teamOnly = (actor: Parameters<typeof isManager>[0]) => {
@@ -341,7 +372,17 @@ function buildTodayRow(e: EmployeeDoc, _today: string, nowMin: number, att: Atte
   const sales = { exists: salesExists };
   const punchedIn = !!att?.punchInAt;
   const shiftStart = parseTimeOfDay(e.shift.start);
-  const late = punchedIn && att?.punchInAt ? minutesOfDayIST(att.punchInAt.toDate()) > shiftStart : false;
+  const gym = att?.gym;
+  const late = gym
+    ? (["morning", "evening"] as const).some((slot) => {
+        const punchIn = gym[slot].punchInAt;
+        return !!punchIn && gymIsLatePunchIn(punchIn.toDate(), gym.shifts[slot].start);
+      })
+    : punchedIn && att?.punchInAt
+      ? e.gymShiftPattern
+        ? gymIsLatePunchIn(att.punchInAt.toDate(), e.shift.start)
+        : minutesOfDayIST(att.punchInAt.toDate()) > shiftStart
+      : false;
   let state: TodayState = "notYet";
   if (punchedIn) state = "present";
   else if (leave?.status === "approved") state = "onLeave";

@@ -156,13 +156,13 @@ export function TaskList({
       <Async state={list}>
         {(d) => (
           <div className="space-y-2">
-            {d.tasks.length === 0 && <p className="p-4 text-center text-sm text-slate-500">No tasks here.</p>}
+            {d.tasks.length === 0 && <p className="p-4 text-center text-sm text-muted">No tasks here.</p>}
             {d.tasks.map((t) => (
               <Card key={t.id}>
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <div className={`font-medium ${t.status === "done" ? "text-slate-400 line-through" : ""}`}>{t.title}</div>
-                    {t.description && <div className="text-sm text-slate-600">{t.description}</div>}
+                    <div className={`font-medium ${t.status === "done" ? "text-muted line-through" : ""}`}>{t.title}</div>
+                    {t.description && <div className="text-sm text-muted">{t.description}</div>}
                     <div className="mt-1 flex flex-wrap gap-1">
                       {t.dueAt && <Badge tone={t.status === "todo" && new Date(t.dueAt) < new Date() ? "red" : "slate"}>Due {dateTimeIST(t.dueAt)}</Badge>}
                       {t.priority === "high" && <Badge tone="amber">High</Badge>}

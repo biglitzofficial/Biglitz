@@ -9,6 +9,10 @@ import {
   documentUrlInput,
   exitEmployeeInput,
   formatEmployeeId,
+  gymShiftUpdateInput,
+  gymShiftsOrDefault,
+  isGymUnit,
+  primaryShiftOf,
   rupeesToPaise,
   setTargetInput,
   updateEmployeeInput,
@@ -20,6 +24,7 @@ import {
   adminUnits,
   canView,
   canViewPay,
+  expandAdminUnits,
   isAdminOf,
   isManager,
   requireAdminOf,
@@ -76,7 +81,8 @@ async function assertValidManager(ctx: AppContext, managerId: string | null, uni
     throw badRequest("BAD_MANAGER", "The chosen person is not a Manager.");
   }
   const extra = m.managerBusinessIds ?? [];
-  if (m.businessId !== unit && !extra.includes(unit) && !m.adminBusinessIds.includes(unit) && !m.roles.includes("superAdmin")) {
+  const adminOf = await expandAdminUnits(ctx.db, m);
+  if (m.businessId !== unit && !extra.includes(unit) && !adminOf.includes(unit) && !m.roles.includes("superAdmin")) {
     throw badRequest("BAD_MANAGER", "The manager must belong to this business unit, or be set as a manager of it.");
   }
 }
@@ -137,6 +143,13 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
         exitDate: null,
         status: "pending",
         shift: input.shift ?? unit.defaultShift,
+        ...(isGymUnit(unit)
+          ? {
+              gymShiftPattern: input.gymShiftPattern ?? "both",
+              gymShifts: gymShiftsOrDefault(input.gymShifts),
+              shift: primaryShiftOf(input.gymShiftPattern ?? "both", gymShiftsOrDefault(input.gymShifts)),
+            }
+          : {}),
         requiresSalesEntry: input.requiresSalesEntry ?? hasCategories,
         adminBusinessIds: input.adminBusinessIds,
         canApprovePayrollFor: input.canApprovePayrollFor,
@@ -216,6 +229,13 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
       await assertManagerUnits(ctx, a, rest.managerBusinessIds);
       rest.managerBusinessIds = rest.managerBusinessIds.filter((c) => c !== unitForManager);
     }
+    if (rest.gymShiftPattern || rest.gymShifts) {
+      const pattern = rest.gymShiftPattern ?? target.gymShiftPattern ?? "both";
+      const shifts = gymShiftsOrDefault(rest.gymShifts ?? target.gymShifts);
+      rest.gymShiftPattern = pattern;
+      rest.gymShifts = shifts;
+      rest.shift = primaryShiftOf(pattern, shifts);
+    }
     const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
     const payRef = ctx.db.collection("employeePay").doc(target.employeeId);
     const empRef = ctx.db.collection("employees").doc(target.employeeId);
@@ -243,6 +263,25 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
       await batch.commit();
     }
     return { employee: updated };
+  });
+
+  // Gym Manager or unit Admin can set morning/evening pattern and times.
+  app.put("/api/employees/:id/gym-shift", pre, async (req) => {
+    const a = req.actor;
+    const target = await getEmployee(ctx, (req.params as { id: string }).id);
+    requireManage(a, target);
+    const unit = await ctx.db.collection("businessUnits").doc(target.businessId).get();
+    if (!unit.exists || !isGymUnit(unit.data() as BusinessUnit)) throw badRequest("NOT_GYM", "Gym shifts apply only to a Gym business unit.");
+    const input = gymShiftUpdateInput.parse(req.body);
+    const shifts = gymShiftsOrDefault(input.gymShifts);
+    const after = {
+      gymShiftPattern: input.gymShiftPattern,
+      gymShifts: shifts,
+      shift: primaryShiftOf(input.gymShiftPattern, shifts),
+    };
+    await ctx.db.collection("employees").doc(target.employeeId).update(after);
+    await audit(ctx, { actorId: a.id, action: "employee.gymShift", entity: "employees", entityId: target.employeeId, before: { gymShiftPattern: target.gymShiftPattern ?? null, gymShifts: target.gymShifts ?? null, shift: target.shift }, after, reason: input.reason });
+    return { employee: { ...target, ...after } };
   });
 
   // Target and slabs: Super Admin, Admin, or the employee's Manager. Whatever they set is final.

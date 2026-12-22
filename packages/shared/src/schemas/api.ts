@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { businessCodeSchema, salesCategorySchema, salesStyleSchema, timeOfDaySchema } from "./businessUnit.js";
+import { businessCodeSchema, businessKindSchema, salesCategorySchema, salesStyleSchema, timeOfDaySchema } from "./businessUnit.js";
 import { slabSchema } from "../calc/incentive.js";
 import { MOBILE_REGEX } from "../calc/employee.js";
 
@@ -20,11 +20,23 @@ export const changePinInput = z.object({ currentPin: pinSchema, newPin: pinSchem
 export const resetPinInput = z.object({ tempPin: pinSchema });
 
 // ---- Business units ----
-export const createUnitInput = z.object({
-  name: z.string().min(1),
-  code: businessCodeSchema,
-  defaultShift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }).optional(),
+const gymShiftsSchema = z.object({
+  morning: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }),
+  evening: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }),
 });
+export const gymShiftPatternSchema = z.enum(["both", "morning", "evening"]);
+
+export const createUnitInput = z
+  .object({
+    name: z.string().min(1),
+    code: businessCodeSchema,
+    defaultShift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }).optional(),
+    businessKind: businessKindSchema,
+    businessKindOther: z.string().min(1).nullable().optional(),
+    /** When set, this unit is a franchise child of that parent. Only `BM` is allowed for now. */
+    parentCode: businessCodeSchema.nullable().optional(),
+  })
+  .refine((v) => v.businessKind !== "other" || !!v.businessKindOther, { message: "Enter the business type name.", path: ["businessKindOther"] });
 export const updateUnitInput = z.object({
   name: z.string().min(1).optional(),
   active: z.boolean().optional(),
@@ -34,6 +46,8 @@ export const updateUnitInput = z.object({
   defaultShift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }).optional(),
   salesCategories: z.array(salesCategorySchema).optional(),
   salesStyle: salesStyleSchema.optional(),
+  businessKind: businessKindSchema.optional(),
+  businessKindOther: z.string().min(1).nullable().optional(),
   holidays: z.array(z.object({ date: dateStr, name: z.string().min(1) })).optional(),
   reason: z.string().min(1).optional(),
 });
@@ -55,6 +69,8 @@ export const createEmployeeInput = z.object({
   managerId: z.string().nullable().default(null),
   joiningDate: dateStr,
   shift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }).optional(),
+  gymShiftPattern: gymShiftPatternSchema.optional(),
+  gymShifts: gymShiftsSchema.optional(),
   committedSalaryRupees: rupees,
   monthlyTargetRupees: rupees.nullable().default(null),
   slabs: z.array(slabSchema).optional(),
@@ -76,6 +92,8 @@ export const updateEmployeeInput = z.object({
   businessId: businessCodeSchema.optional(),
   roles: z.array(roleSchema).min(1).optional(),
   shift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }).optional(),
+  gymShiftPattern: gymShiftPatternSchema.optional(),
+  gymShifts: gymShiftsSchema.optional(),
   committedSalaryRupees: rupees.optional(),
   bank: bankSchema.optional(),
   aadhaarLast4: z.string().regex(/^\d{4}$/).optional(),
@@ -83,6 +101,12 @@ export const updateEmployeeInput = z.object({
   adminBusinessIds: z.array(businessCodeSchema).optional(),
   canApprovePayrollFor: z.array(businessCodeSchema).optional(),
   managerBusinessIds: z.array(businessCodeSchema).optional(),
+  reason: z.string().min(1, "A reason is required for changes"),
+});
+
+export const gymShiftUpdateInput = z.object({
+  gymShiftPattern: gymShiftPatternSchema,
+  gymShifts: gymShiftsSchema,
   reason: z.string().min(1, "A reason is required for changes"),
 });
 

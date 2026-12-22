@@ -15,6 +15,23 @@ export type SalesCategory = z.infer<typeof salesCategorySchema>;
 export const salesStyleSchema = z.enum(["product", "package", "standard"]);
 export type SalesStyle = z.infer<typeof salesStyleSchema>;
 
+/** Business type chosen when creating or editing a unit. Dual gym shifts apply only when this is `gym`. */
+export const BUSINESS_KINDS = ["boysMobiles", "gym", "gyrozStudio", "fitoBowl", "other"] as const;
+export const businessKindSchema = z.enum(BUSINESS_KINDS);
+export type BusinessKind = z.infer<typeof businessKindSchema>;
+
+export const BUSINESS_KIND_LABELS: Record<BusinessKind, string> = {
+  boysMobiles: "Boys Mobiles",
+  gym: "Gym",
+  gyrozStudio: "Gyroz Studio",
+  fitoBowl: "FitoBowl",
+  other: "Other",
+};
+
+export function isGymUnit(unit: { businessKind?: BusinessKind | null }): boolean {
+  return unit.businessKind === "gym";
+}
+
 /** Stored style wins. Otherwise a gym/fitness name or F6G code is package, a mobile name or BM is product. */
 export function salesStyleOf(unit: { name: string; code: string; salesStyle?: SalesStyle | null }): SalesStyle {
   if (unit.salesStyle === "product" || unit.salesStyle === "package" || unit.salesStyle === "standard") return unit.salesStyle;
@@ -42,8 +59,14 @@ export const businessUnitSchema = z.object({
   salesCategories: z.array(salesCategorySchema),
   /** Optional. Missing on older units; the app infers it from the name until an admin sets it. */
   salesStyle: salesStyleSchema.optional(),
+  /** Missing on older units until an Admin sets it. Dual shifts apply only when this is `gym`. */
+  businessKind: businessKindSchema.optional(),
+  /** Free-text label when `businessKind` is `other`. */
+  businessKindOther: z.string().min(1).nullable().optional(),
   holidays: z.array(z.object({ date: z.string(), name: z.string() })),
   idCounter: z.number().int().nonnegative(),
   admins: z.array(z.string()),
+  /** Parent brand unit. Boys Mobiles franchises use `BM`. Missing or null on a top-level unit. */
+  parentCode: businessCodeSchema.nullable().optional(),
 });
 export type BusinessUnit = z.infer<typeof businessUnitSchema>;

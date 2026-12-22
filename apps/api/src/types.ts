@@ -14,6 +14,9 @@ export interface EmployeeDoc {
   exitDate: string | null;
   status: "pending" | "active" | "exited";
   shift: { start: string; end: string };
+  /** Gym units only. both = morning and evening; morning/evening = one-shift / part time. */
+  gymShiftPattern?: "both" | "morning" | "evening";
+  gymShifts?: { morning: { start: string; end: string }; evening: { start: string; end: string } };
   requiresSalesEntry: boolean;
   adminBusinessIds: string[];
   canApprovePayrollFor: string[];
@@ -51,6 +54,22 @@ export interface PunchInfo {
   selfiePath: string;
 }
 
+export interface GymSlotAttendance {
+  punchInAt: Timestamp | null;
+  punchOutAt: Timestamp | null;
+  punchIn: PunchInfo | null;
+  punchOut: PunchInfo | null;
+  missed: boolean;
+  missingPunchOut: boolean;
+}
+
+export interface GymAttendance {
+  pattern: "both" | "morning" | "evening";
+  shifts: { morning: { start: string; end: string }; evening: { start: string; end: string } };
+  morning: GymSlotAttendance;
+  evening: GymSlotAttendance;
+}
+
 export interface AttendanceDoc {
   employeeId: string;
   businessId: string;
@@ -62,6 +81,8 @@ export interface AttendanceDoc {
   shift: { start: string; end: string };
   halfDay: boolean;
   absentOverride: boolean;
+  /** Present only for gym dual-shift days. */
+  gym?: GymAttendance;
   corrections: Array<{
     by: string;
     at: Timestamp;

@@ -42,7 +42,7 @@ export function registerReportRoutes(app: FastifyInstance, ctx: AppContext): voi
 
     // Attendance trend: per day counts for the month up to today.
     const trend = new Map<string, { present: number; late: number; absent: number; onLeave: number }>();
-    const allDetails = await Promise.all(active.map((e) => loadDayDetails(ctx, e, eligibleDates(e, month, `${month}-31`).filter((d) => d <= today), today)));
+    const allDetails = await Promise.all(active.map((e) => loadDayDetails(ctx, e, eligibleDates(e, month, `${month}-31`).filter((d) => d <= today), today, ctx.clock())));
     for (const details of allDetails) {
       for (const d of details) {
         const row = trend.get(d.date) ?? { present: 0, late: 0, absent: 0, onLeave: 0 };

@@ -1,0 +1,13 @@
+{
+  "appId": "in.biglitz.team",
+  "appName": "Biglitz Team",
+  "webDir": "../apps/web/dist",
+  "backgroundColor": "#F7F8FA",
+  "android": {
+    "allowMixedContent": true
+  },
+  "server": {
+    "androidScheme": "https",
+    "cleartext": true
+  }
+}

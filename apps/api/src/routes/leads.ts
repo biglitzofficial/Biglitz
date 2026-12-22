@@ -4,7 +4,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import { z } from "zod";
 import { createLeadInput, dateIST, intakeInput, monthKeyIST, poolInput, reassignLeadInput, updateLeadInput } from "@biglitz/shared";
 import type { AppContext } from "../context.js";
-import { canManage, isAdminOf, isAnyAdmin, isManager, isSuperAdmin, type Actor } from "../access.js";
+import { adminUnits, canManage, isAdminOf, isAnyAdmin, isManager, isSuperAdmin, type Actor } from "../access.js";
 import { audit } from "../audit.js";
 import { badRequest, forbidden, HttpError, notFound } from "../http.js";
 import type { EmployeeDoc } from "../types.js";
@@ -284,7 +284,7 @@ export function registerLeadRoutes(app: FastifyInstance, ctx: AppContext): void 
     if (!isManager(a) && !isAnyAdmin(a)) throw forbidden();
     const units = isSuperAdmin(a)
       ? new Set((await ctx.db.collection("businessUnits").get()).docs.map((d) => d.id))
-      : new Set([a.emp.businessId, ...(a.emp.managerBusinessIds ?? []), ...a.emp.adminBusinessIds]);
+      : new Set([a.emp.businessId, ...(a.emp.managerBusinessIds ?? []), ...(adminUnits(a) ?? [])]);
     const out: Array<PoolDoc & { id: string }> = [];
     for (const u of units) {
       const snaps = await ctx.db.collection("leadPools").where("businessId", "==", u).get();

@@ -15,6 +15,8 @@ export interface Employee {
   exitDate: string | null;
   status: "pending" | "active" | "exited";
   shift: { start: string; end: string };
+  gymShiftPattern?: "both" | "morning" | "evening";
+  gymShifts?: { morning: { start: string; end: string }; evening: { start: string; end: string } };
   requiresSalesEntry: boolean;
   adminBusinessIds: string[];
   canApprovePayrollFor: string[];
@@ -33,6 +35,9 @@ export interface AttendanceSummary {
   punchInAt?: string | null;
   punchOutAt?: string | null;
   halfDay?: boolean;
+  gym?: boolean;
+  gymAction?: string | null;
+  salesRequiredBeforePunchOut?: boolean;
 }
 
 export interface Home {

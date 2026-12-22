@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { getAuth, signInWithCustomToken, signOut, onAuthStateChanged, type User } from "firebase/auth";
+import { connectAuthEmulator, getAuth, signInWithCustomToken, signOut, onAuthStateChanged, type User } from "firebase/auth";
 
 const app = initializeApp({
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY ?? "",
@@ -9,6 +9,9 @@ const app = initializeApp({
 });
 
 export const auth = getAuth(app);
+if (import.meta.env.VITE_AUTH_EMULATOR) {
+  connectAuthEmulator(auth, import.meta.env.VITE_AUTH_EMULATOR, { disableWarnings: true });
+}
 
 export const signInWithToken = (token: string) => signInWithCustomToken(auth, token);
 export const signOutUser = () => signOut(auth);

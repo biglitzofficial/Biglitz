@@ -72,6 +72,7 @@ export const SEED_BUSINESS_UNITS: BusinessUnit[] = UNIT_DEFS.map((u) => ({
   holidays: [],
   idCounter: 0,
   admins: [],
+  parentCode: null,
 }));
 
 export const SEED_GLOBAL_SETTINGS = {
