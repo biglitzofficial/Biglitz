@@ -5,6 +5,7 @@ import {
   DEFAULT_SLABS,
   createEmployeeInput,
   dateIST,
+  aadhaarLast4Input,
   documentRegisterInput,
   documentUrlInput,
   exitEmployeeInput,
@@ -193,11 +194,21 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
     return { employee: target };
   });
 
-  app.get("/api/employees/:id/pay", pre, async (req) => {
+  app.get("/api/employees/:id/pay", { preHandler: guard(ctx, { allowPending: true }) }, async (req) => {
     const target = await getEmployee(ctx, (req.params as { id: string }).id);
+    if (req.actor.emp.status === "pending" && req.actor.id !== target.employeeId) throw forbidden("You cannot view salary details.");
     if (!canViewPay(req.actor, target)) throw forbidden("You cannot view salary details.");
     const snap = await ctx.db.collection("employeePay").doc(target.employeeId).get();
     return { pay: snap.data() as EmployeePayDoc };
+  });
+
+  app.post("/api/me/aadhaar", { preHandler: guard(ctx, { allowPending: true }) }, async (req) => {
+    const input = aadhaarLast4Input.parse(req.body);
+    const payRef = ctx.db.collection("employeePay").doc(req.actor.id);
+    const before = (await payRef.get()).data() as EmployeePayDoc;
+    await payRef.set({ ...before, aadhaarLast4: input.aadhaarLast4 });
+    await audit(ctx, { actorId: req.actor.id, action: "employee.aadhaarLast4", entity: "employeePay", entityId: req.actor.id, before: { aadhaarLast4: before.aadhaarLast4 }, after: { aadhaarLast4: input.aadhaarLast4 } });
+    return { ok: true };
   });
 
   app.get("/api/employees/:id/target", pre, async (req) => {
@@ -311,11 +322,14 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
 
   // ---- Documents ----
   const canDocs = (a: Actor, t: EmployeeDoc): boolean => a.id === t.employeeId || isAdminOf(a, t.businessId);
+  const canUploadDocs = (a: Actor, t: EmployeeDoc): boolean => a.id === t.employeeId || isAdminOf(a, t.businessId);
+  const docsPre = { preHandler: guard(ctx, { allowPending: true }) };
 
-  app.post("/api/employees/:id/documents/upload-url", pre, async (req) => {
+  app.post("/api/employees/:id/documents/upload-url", docsPre, async (req) => {
     const a = req.actor;
     const target = await getEmployee(ctx, (req.params as { id: string }).id);
-    requireAdminOf(a, target.businessId);
+    if (!canUploadDocs(a, target)) throw forbidden("Only the employee or an Admin of this unit can upload documents.");
+    if (a.emp.status === "pending" && a.id !== target.employeeId) throw forbidden("Only the employee or an Admin of this unit can upload documents.");
     const input = documentUrlInput.parse(req.body);
     if (input.kind === "other" && !input.remark.trim()) throw badRequest("REMARK_REQUIRED", "Add a remark describing this document.");
     const docRef = ctx.db.collection("employees").doc(target.employeeId).collection("documents").doc();
@@ -333,10 +347,11 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
     return { docId: docRef.id, path, uploadUrl: await ctx.files.uploadUrl(path, input.contentType) };
   });
 
-  app.post("/api/employees/:id/documents/register", pre, async (req) => {
+  app.post("/api/employees/:id/documents/register", docsPre, async (req) => {
     const a = req.actor;
     const target = await getEmployee(ctx, (req.params as { id: string }).id);
-    requireAdminOf(a, target.businessId);
+    if (!canUploadDocs(a, target)) throw forbidden("Only the employee or an Admin of this unit can upload documents.");
+    if (a.emp.status === "pending" && a.id !== target.employeeId) throw forbidden("Only the employee or an Admin of this unit can upload documents.");
     const { docId } = documentRegisterInput.parse(req.body);
     const ref = ctx.db.collection("employees").doc(target.employeeId).collection("documents").doc(docId);
     const snap = await ref.get();
@@ -348,16 +363,18 @@ export function registerEmployeeRoutes(app: FastifyInstance, ctx: AppContext): v
     return { ok: true };
   });
 
-  app.get("/api/employees/:id/documents", pre, async (req) => {
+  app.get("/api/employees/:id/documents", docsPre, async (req) => {
     const target = await getEmployee(ctx, (req.params as { id: string }).id);
+    if (req.actor.emp.status === "pending" && req.actor.id !== target.employeeId) throw forbidden("Documents are visible only to the employee and their Admins.");
     if (!canDocs(req.actor, target)) throw forbidden("Documents are visible only to the employee and their Admins.");
     const snaps = await ctx.db.collection("employees").doc(target.employeeId).collection("documents").get();
     return { documents: snaps.docs.map((d) => ({ docId: d.id, ...d.data() })).filter((d) => (d as { uploaded?: boolean }).uploaded) };
   });
 
-  app.get("/api/employees/:id/documents/:docId/url", pre, async (req) => {
+  app.get("/api/employees/:id/documents/:docId/url", docsPre, async (req) => {
     const { id, docId } = req.params as { id: string; docId: string };
     const target = await getEmployee(ctx, id);
+    if (req.actor.emp.status === "pending" && req.actor.id !== target.employeeId) throw forbidden("Documents are visible only to the employee and their Admins.");
     if (!canDocs(req.actor, target)) throw forbidden("Documents are visible only to the employee and their Admins.");
     const snap = await ctx.db.collection("employees").doc(id).collection("documents").doc(docId).get();
     if (!snap.exists) throw notFound("Document");

@@ -66,7 +66,7 @@ export const businessUnitSchema = z.object({
   holidays: z.array(z.object({ date: z.string(), name: z.string() })),
   idCounter: z.number().int().nonnegative(),
   admins: z.array(z.string()),
-  /** Parent brand unit. Boys Mobiles franchises use `BM`. Missing or null on a top-level unit. */
+  /** Parent brand unit. Boys Mobiles franchises use `BM`. FITO6 gym franchises use the parent gym code. Missing or null on a top-level unit. */
   parentCode: businessCodeSchema.nullable().optional(),
 });
 export type BusinessUnit = z.infer<typeof businessUnitSchema>;

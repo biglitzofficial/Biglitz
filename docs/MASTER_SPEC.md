@@ -52,7 +52,7 @@ The app must **motivate** staff: at punch-out they see what they earned today; e
 
 More business units (for example Casifly, code CF) are added later from the app. Nothing may be hard-coded per business; every business-specific value is a setting.
 
-**Boys Mobiles franchises (confirmed 21 Dec 2026):** Boys Mobiles Head Office (`BM`) stays a working store and is the parent of franchise children. Only Boys Mobiles can have franchise children for now. Gym, Gyroz Studio and FitoBowl stay as they are. A franchise is a full business unit with its own code (2–6 characters, example `BM01`), Admin, staff, GPS, sales categories, payroll and ranks. Employee IDs stay `YY + code + NNN` (example `26BM01001`). Opening a franchise starts blank. A BM Admin can see every Boys Mobiles franchise. A franchise Admin sees only that franchise unless also assigned BM. Super Admin sees all. No royalty, fee, or separate login.
+**Franchises (confirmed 21 Dec 2026, FITO6 added 22 Dec 2026):** Boys Mobiles Head Office (`BM`) stays a working store and is the parent of Boys Mobiles franchise children. Those children are mobile stores (`businessKind` Boys Mobiles, sales style product). FITO6 is the gym brand: a new gym (for example Gym 3, code `F6G3`) is a franchise child of a top-level FITO6 gym (`F6G1` or `F6G2`), with `businessKind` gym and sales style package. Gyroz Studio and FitoBowl stay as they are. A franchise is a full business unit with its own code (2–6 characters), Admin, staff, GPS, sales categories, payroll and ranks. Employee IDs stay `YY + code + NNN`. Opening a franchise starts blank. A parent Admin can see every franchise under that parent. A franchise Admin sees only that franchise unless also assigned the parent. Super Admin sees all. No royalty, fee, or separate login.
 
 **Out of scope for v1:** PF, ESI, professional tax, TDS, iOS testing, native app store release, Tamil language.
 
@@ -151,7 +151,7 @@ Each business unit document holds:
 - `holidays[]` (for display only in v1; pay rules do not use them)  
 - `idCounter` (running number, see 7.1)  
 - `admins[]`  
-- `parentCode`: parent brand code, or null. Boys Mobiles franchises use `BM`.
+- `parentCode`: parent brand code, or null. Boys Mobiles franchises use `BM`. FITO6 gym franchises use the parent gym code (`F6G1` or `F6G2`).
 
 Initial sales categories (seed data):
 
@@ -380,7 +380,7 @@ Everything a Manager sees for all assigned units, plus: employees (create/edit/e
 
 ### 11.4 Super Admin
 
-All units on one screen: present / late / absent / on leave counts per unit today, tasks done vs assigned, follow-ups due, today's sales by unit and category, payroll status per unit; create Admins and assign units and permissions; approve payroll and incentive; audit log viewer. Boys Mobiles is grouped under the brand, with brand totals and each franchise listed under it. Other units stay as their own cards.
+All units on one screen: present / late / absent / on leave counts per unit today, tasks done vs assigned, follow-ups due, today's sales by unit and category, payroll status per unit; create Admins and assign units and permissions; approve payroll and incentive; audit log viewer. Boys Mobiles and FITO6 are grouped under the brand, with brand totals and each franchise listed under it. Other units stay as their own cards.
 
 Every list supports search; every number on a dashboard opens the underlying list.
 

@@ -37,12 +37,18 @@ export function registerUnitRoutes(app: FastifyInstance, ctx: AppContext): void 
     requireSuperAdmin(req.actor);
     const input = createUnitInput.parse(req.body);
     const parentCode = input.parentCode ?? null;
+    let businessKind = input.businessKind;
+    let salesStyle = salesStyleOf({ name: input.name, code: input.code, salesStyle: businessKind === "gym" ? "package" : businessKind === "boysMobiles" ? "product" : undefined });
     if (parentCode) {
-      if (parentCode !== "BM") throw badRequest("BAD_PARENT", "Only Boys Mobiles can have franchise children for now.");
       const parent = await getUnit(ctx, parentCode);
       if (parent.parentCode) throw badRequest("BAD_PARENT", "A franchise cannot be a parent.");
+      const parentKind = parent.businessKind ?? (parent.code === "BM" ? "boysMobiles" : parent.code === "F6G1" || parent.code === "F6G2" ? "gym" : undefined);
+      if (parentKind !== "boysMobiles" && parentKind !== "gym") {
+        throw badRequest("BAD_PARENT", "A franchise can be added only under Boys Mobiles or FITO6.");
+      }
+      businessKind = parentKind;
+      salesStyle = parentKind === "gym" ? "package" : "product";
     }
-    const businessKind = parentCode ? "boysMobiles" : input.businessKind;
     const unit: BusinessUnit = businessUnitSchema.parse({
       name: input.name,
       code: input.code,
@@ -50,7 +56,7 @@ export function registerUnitRoutes(app: FastifyInstance, ctx: AppContext): void 
       location: null,
       defaultShift: input.defaultShift ?? { start: "09:30", end: "22:00" },
       salesCategories: [],
-      salesStyle: parentCode ? "product" : salesStyleOf({ name: input.name, code: input.code }),
+      salesStyle,
       businessKind,
       businessKindOther: businessKind === "other" ? (input.businessKindOther ?? input.name) : null,
       holidays: [],

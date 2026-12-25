@@ -22,7 +22,6 @@ const LOCK_MINUTES = 15;
 
 /** Exited employees cannot log in the day after their exit date (spec 7.4, 5.5). */
 export function loginBlockReason(emp: EmployeeDoc, today: string): string | null {
-  if (emp.status === "pending") return "Your account is not active yet. Please contact your Admin.";
   if (emp.status === "exited") return "Your account is no longer active.";
   if (emp.exitDate && today > emp.exitDate) return "Your account is no longer active.";
   return null;
@@ -34,7 +33,7 @@ export async function loadEmployee(ctx: AppContext, id: string): Promise<Employe
 }
 
 /** Verifies the bearer token and re-reads roles from Firestore (claims are not the authority). */
-export async function authenticate(ctx: AppContext, req: FastifyRequest, opts: { allowMustChangePin?: boolean } = {}): Promise<Actor> {
+export async function authenticate(ctx: AppContext, req: FastifyRequest, opts: { allowMustChangePin?: boolean; allowPending?: boolean } = {}): Promise<Actor> {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) throw unauthorized();
   let uid: string;
@@ -50,6 +49,9 @@ export async function authenticate(ctx: AppContext, req: FastifyRequest, opts: {
   if (!emp) throw unauthorized();
   const blocked = loginBlockReason(emp, dateIST(ctx.clock()));
   if (blocked) throw new HttpError(401, "ACCOUNT_INACTIVE", blocked);
+  if (emp.status === "pending" && !opts.allowPending) {
+    throw new HttpError(403, "ACCOUNT_PENDING", "Upload Aadhaar front and back, then ask your Admin to activate this ID.");
+  }
   if (pinSnap) {
     const pin = pinSnap.data() as AuthPinDoc | undefined;
     if (pin?.mustChangePin) throw new HttpError(403, "PIN_CHANGE_REQUIRED", "Please set a new PIN before continuing.");
@@ -119,7 +121,7 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AppContext): void 
     };
   });
 
-  app.post("/api/auth/change-pin", { preHandler: guard(ctx, { allowMustChangePin: true }) }, async (req) => {
+  app.post("/api/auth/change-pin", { preHandler: guard(ctx, { allowMustChangePin: true, allowPending: true }) }, async (req) => {
     const { currentPin, newPin } = changePinInput.parse(req.body);
     const actor = req.actor;
     const check = validatePin(newPin, actor.emp.mobile);

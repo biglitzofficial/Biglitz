@@ -21,7 +21,12 @@ describe("Boys Mobiles franchises", () => {
     expect(created.status).toBe(200);
     expect(created.body.unit.parentCode).toBe("BM");
     expect(created.body.unit.salesCategories).toEqual([]);
-    expect((await h.call("POST", "/api/units", { as: "SA001", body: { name: "Nope", code: "F6G9", businessKind: "gym", parentCode: "F6G1" } })).status).toBe(400);
+    expect((await h.call("POST", "/api/units", { as: "SA001", body: { name: "Nope", code: "GZ9", businessKind: "gyrozStudio", parentCode: "GZ" } })).status).toBe(400);
+    const gym = await h.call("POST", "/api/units", { as: "SA001", body: { name: "FITO6 Gym 3", code: "F6G3", businessKind: "gym", parentCode: "F6G1" } });
+    expect(gym.status).toBe(200);
+    expect(gym.body.unit.parentCode).toBe("F6G1");
+    expect(gym.body.unit.businessKind).toBe("gym");
+    expect(gym.body.unit.salesStyle).toBe("package");
   });
 
   it("gives a franchise hire the ID 26BM01001", async () => {
@@ -51,15 +56,19 @@ describe("Boys Mobiles franchises", () => {
     expect((units.body.units as Array<{ code: string }>).map((u) => u.code).sort()).toEqual(["BM", "BM01", "BM02"]);
   });
 
-  it("groups Super Admin overview under Boys Mobiles and still lists the other units", async () => {
+  it("groups Super Admin overview under Boys Mobiles and FITO6 and still lists the other units", async () => {
     expect((await h.call("POST", "/api/units", { as: "SA001", body: { name: "Boys Mobiles Franchise 1", code: "BM01", businessKind: "boysMobiles", parentCode: "BM" } })).status).toBe(200);
+    expect((await h.call("POST", "/api/units", { as: "SA001", body: { name: "FITO6 Gym 3", code: "F6G3", businessKind: "gym", parentCode: "F6G1" } })).status).toBe(200);
     const overview = await h.call("GET", "/api/dashboard/overview", { as: "SA001" });
     expect(overview.status).toBe(200);
     const groups = overview.body.groups as Array<{ parentCode: string | null; name: string; units: Array<{ unit: string }> }>;
     const boys = groups.find((g) => g.parentCode === "BM");
     expect(boys?.name).toBe("Boys Mobiles");
     expect(boys?.units.map((u) => u.unit)).toEqual(["BM", "BM01"]);
-    expect(groups.some((g) => g.units.some((u) => u.unit === "F6G1"))).toBe(true);
+    const fito = groups.find((g) => g.parentCode === "F6G1");
+    expect(fito?.name).toBe("FITO6");
+    expect(fito?.units.map((u) => u.unit)).toEqual(["F6G1", "F6G3"]);
+    expect(groups.some((g) => g.units.some((u) => u.unit === "F6G2"))).toBe(true);
     expect(groups.some((g) => g.units.some((u) => u.unit === "GZ"))).toBe(true);
     expect(groups.some((g) => g.units.some((u) => u.unit === "FB"))).toBe(true);
   });

@@ -66,7 +66,7 @@ export function buildApp(ctx: AppContext): FastifyInstance {
 
   app.get("/health", async () => ({ ok: true, time: ctx.clock().toISOString() }));
 
-  app.get("/api/me", { preHandler: guard(ctx, { allowMustChangePin: true }) }, async (req) => {
+  app.get("/api/me", { preHandler: guard(ctx, { allowMustChangePin: true, allowPending: true }) }, async (req) => {
     const emp = req.actor.emp;
     const [pinSnap, unit] = await Promise.all([ctx.db.collection("authPins").doc(emp.employeeId).get(), getUnit(ctx, emp.businessId)]);
     const pin = pinSnap.data() as { mustChangePin: boolean } | undefined;

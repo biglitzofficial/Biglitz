@@ -33,7 +33,7 @@ export const createUnitInput = z
     defaultShift: z.object({ start: timeOfDaySchema, end: timeOfDaySchema }).optional(),
     businessKind: businessKindSchema,
     businessKindOther: z.string().min(1).nullable().optional(),
-    /** When set, this unit is a franchise child of that parent. Only `BM` is allowed for now. */
+    /** When set, this unit is a franchise child of Boys Mobiles (`BM`) or a FITO6 gym. */
     parentCode: businessCodeSchema.nullable().optional(),
   })
   .refine((v) => v.businessKind !== "other" || !!v.businessKindOther, { message: "Enter the business type name.", path: ["businessKindOther"] });
@@ -133,6 +133,7 @@ export const documentUrlInput = z.object({
   fileName: z.string().min(1),
 });
 export const documentRegisterInput = z.object({ docId: z.string().min(1) });
+export const aadhaarLast4Input = z.object({ aadhaarLast4: z.string().regex(/^\d{4}$/, "Enter the last 4 digits of Aadhaar") });
 
 // ---- Attendance ----
 export const gpsSchema = z.object({

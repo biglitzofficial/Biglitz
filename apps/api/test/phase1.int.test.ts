@@ -94,9 +94,19 @@ describe("login (spec 5)", () => {
     expect((await h.call("GET", "/api/attendance/today", { as: id })).status).toBe(401);
   });
 
-  it("pending employee (no Aadhaar yet) cannot log in", async () => {
-    await createStaff(h, { name: "A", mobile: "9876500001" }, "SA001", { activate: false });
-    expect((await h.call("POST", "/api/auth/login", { body: { mobile: "9876500001", pin: "5802" } })).body.code).toBe("ACCOUNT_INACTIVE");
+  it("pending employee can log in to upload Aadhaar, but cannot use the rest of the app", async () => {
+    const id = await createStaff(h, { name: "A", mobile: "9876500001" }, "SA001", { activate: false });
+    const login = await h.call("POST", "/api/auth/login", { body: { mobile: "9876500001", pin: "5802" } });
+    expect(login.status).toBe(200);
+    expect((await h.call("GET", "/api/me", { as: id })).status).toBe(200);
+    expect((await h.call("POST", "/api/auth/change-pin", { as: id, body: { currentPin: "5802", newPin: "4821" } })).status).toBe(200);
+    expect((await h.call("GET", "/api/attendance/today", { as: id })).body.code).toBe("ACCOUNT_PENDING");
+    const up = await h.call("POST", `/api/employees/${id}/documents/upload-url`, {
+      as: id,
+      body: { kind: "aadhaarFront", remark: "", contentType: "image/jpeg", sizeBytes: 1000, fileName: "front.jpg" },
+    });
+    expect(up.status).toBe(200);
+    expect((await h.call("POST", "/api/me/aadhaar", { as: id, body: { aadhaarLast4: "4321" } })).status).toBe(200);
   });
 });
 

@@ -25,6 +25,7 @@ import { AuthProvider, isAdminish, isManagerish, isSuper, useAuth, useMe } from 
 import { CommandPalette, type CommandItem } from "./CommandPalette";
 import { go, useRoute } from "./router";
 import { ChangePin, Login } from "./screens/Login";
+import { AadhaarVerify } from "./screens/Me";
 import { Home as HomeScreen } from "./screens/Home";
 import { Punch } from "./screens/Punch";
 import { SalesToday } from "./screens/Sales";
@@ -293,6 +294,7 @@ function Gate() {
   }
   if (!me) return <Login />;
   if (me.mustChangePin) return <ChangePin forced />;
+  if (me.employee.status === "pending") return <AadhaarVerify />;
   return <Shell />;
 }
 

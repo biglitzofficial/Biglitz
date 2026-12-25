@@ -278,7 +278,7 @@ function CreateEmployee({ units, isSuperAdmin, onClose, onCreated }: { units: Bu
           )}
         </>
       )}
-      <Notice>The employee stays "pending" until both Aadhaar sides are uploaded. Then activate them.</Notice>
+      <Notice>The employee stays pending until Aadhaar front, back and last 4 digits are saved. They can sign in and upload Aadhaar on their own ID. Then activate them.</Notice>
       <ErrorBox message={error} />
       <Btn disabled={busy || !f.name || f.mobile.length !== 10 || f.tempPin.length !== 4} onClick={() => void save()} className="w-full">
         Create employee
@@ -956,7 +956,7 @@ function UnitEditor({ unit, onSaved }: { unit: BusinessUnit; onSaved: () => void
       <h2 className="mb-2 font-semibold">
         {unit.name} ({unit.code})
       </h2>
-      {unit.parentCode && <p className="mb-2 text-xs text-muted">Franchise of {unit.parentCode === "BM" ? "Boys Mobiles" : unit.parentCode}</p>}
+      {unit.parentCode && <p className="mb-2 text-xs text-muted">Franchise of {unit.parentCode === "BM" ? "Boys Mobiles" : unit.parentCode === "F6G1" || unit.parentCode === "F6G2" ? "FITO6" : unit.parentCode}</p>}
       <div className="space-y-3">
         <Field label="Name">
           <Input value={name} onChange={(e) => setName(e.target.value)} />
@@ -1124,24 +1124,42 @@ function LostReasons() {
 }
 
 function AddFranchise({ units }: { units: ReturnType<typeof useUnits> }) {
+  const parents = (units.data?.units ?? []).filter((u) => {
+    if (u.parentCode) return false;
+    const kind = u.businessKind ?? (u.code === "BM" ? "boysMobiles" : u.code === "F6G1" || u.code === "F6G2" ? "gym" : undefined);
+    return kind === "boysMobiles" || kind === "gym";
+  });
+  const [parentCode, setParentCode] = useState(parents[0]?.code ?? "BM");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
   const { busy, error, run } = useAction();
+  const parent = parents.find((u) => u.code === parentCode) ?? parents[0];
+  const gym = parent ? (parent.businessKind ?? (parent.code === "BM" ? "boysMobiles" : "gym")) === "gym" : false;
   return (
     <Card>
-      <h2 className="mb-2 font-semibold">Add a Boys Mobiles franchise</h2>
-      <p className="mb-2 text-xs text-muted">Starts blank. Set GPS, categories and the franchise Admin after it is created. Code is 2–6 characters, for example BM01.</p>
+      <h2 className="mb-2 font-semibold">Add a franchise</h2>
+      <p className="mb-2 text-xs text-muted">
+        Boys Mobiles franchises are mobile stores under Boys Mobiles. FITO6 franchises are gyms under FITO6. Starts blank. Set GPS, categories and the franchise Admin after it is created. Code is 2–6 characters, for example BM01 or F6G3.
+      </p>
       <div className="space-y-2">
+        <Select value={parent?.code ?? parentCode} onChange={(e) => setParentCode(e.target.value)}>
+          {parents.map((u) => (
+            <option key={u.code} value={u.code}>
+              {u.code === "BM" ? "Boys Mobiles (mobile)" : u.code === "F6G1" || u.code === "F6G2" ? `FITO6 · ${u.name}` : u.name}
+            </option>
+          ))}
+        </Select>
         <div className="flex gap-2">
-          <Input placeholder="Code (e.g. BM01)" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="!w-32" />
+          <Input placeholder={gym ? "Code (e.g. F6G3)" : "Code (e.g. BM01)"} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} className="!w-32" />
           <Input placeholder="Franchise name" value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <Btn
           kind="ghost"
-          disabled={busy || !code || !name}
+          disabled={busy || !code || !name || !parent}
           onClick={() =>
             void run(async () => {
-              await post("/api/units", { code, name, businessKind: "boysMobiles", parentCode: "BM" });
+              if (!parent) return;
+              await post("/api/units", { code, name, businessKind: gym ? "gym" : "boysMobiles", parentCode: parent.code });
               setCode("");
               setName("");
               units.reload();

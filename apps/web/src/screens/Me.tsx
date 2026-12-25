@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { get, post } from "../lib/api";
+import { useRef, useState } from "react";
+import { get, post, uploadToSignedUrl } from "../lib/api";
 import { inr, monthIST, monthLabel, prettyDate, shiftMonth, todayIST } from "../lib/format";
 import type { LeaderRow, LeaveRequest } from "../lib/types";
 import { go } from "../router";
@@ -245,6 +245,106 @@ export function Achievements() {
 }
 
 // ---------------- Profile & More ----------------
+function guessContentType(f: File): string | null {
+  if (f.type && ["image/jpeg", "image/png", "application/pdf"].includes(f.type)) return f.type;
+  const n = f.name.toLowerCase();
+  if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+  if (n.endsWith(".png")) return "image/png";
+  if (n.endsWith(".pdf")) return "application/pdf";
+  if (!f.type && f.name) return "image/jpeg";
+  return null;
+}
+
+/** Shown on a pending ID until Aadhaar front, back and last 4 digits are saved. Admin still activates the ID. */
+export function AadhaarVerify() {
+  const { refresh, logout } = useAuth();
+  const me = useMe();
+  const docs = useLoad(() => get<{ documents: Array<{ kind: string }> }>(`/api/employees/${me.employee.employeeId}/documents`), [me.employee.employeeId]);
+  const pay = useLoad(() => get<{ pay: { aadhaarLast4: string | null } }>(`/api/employees/${me.employee.employeeId}/pay`), [me.employee.employeeId]);
+  const [last4, setLast4] = useState("");
+  const [kind, setKind] = useState<"aadhaarFront" | "aadhaarBack">("aadhaarFront");
+  const [picked, setPicked] = useState<File | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const { busy, error, run } = useAction();
+  const uploaded = new Set((docs.data?.documents ?? []).map((d) => d.kind));
+  const savedLast4 = pay.data?.pay.aadhaarLast4 ?? "";
+  const ready = uploaded.has("aadhaarFront") && uploaded.has("aadhaarBack") && savedLast4.length === 4;
+
+  const saveLast4 = () =>
+    run(async () => {
+      await post("/api/me/aadhaar", { aadhaarLast4: last4 });
+      pay.reload();
+    });
+
+  const upload = () =>
+    run(async () => {
+      const f = picked ?? file.current?.files?.[0] ?? null;
+      if (!f) throw new Error("Choose a photo or PDF first.");
+      const contentType = guessContentType(f);
+      if (!contentType) throw new Error("Only JPG, PNG or PDF files are allowed.");
+      if (f.size > 10 * 1024 * 1024) throw new Error("File must be 10 MB or smaller.");
+      const slot = await post<{ docId: string; uploadUrl: string }>(`/api/employees/${me.employee.employeeId}/documents/upload-url`, {
+        kind,
+        remark: "",
+        contentType,
+        sizeBytes: f.size,
+        fileName: f.name || `${kind}.jpg`,
+      });
+      await uploadToSignedUrl(slot.uploadUrl, f, contentType);
+      await post(`/api/employees/${me.employee.employeeId}/documents/register`, { docId: slot.docId });
+      setPicked(null);
+      if (file.current) file.current.value = "";
+      docs.reload();
+    });
+
+  return (
+    <div className="mx-auto max-w-md space-y-3 p-4">
+      <PageTitle>Aadhaar verification</PageTitle>
+      <Card>
+        <div className="text-lg font-semibold">{me.employee.name}</div>
+        <div className="text-sm text-muted">{me.employee.employeeId} · {me.unit.name}</div>
+        <p className="mt-2 text-sm text-muted">This ID stays pending until Aadhaar front, Aadhaar back and the last 4 digits are saved. Then an Admin activates it.</p>
+      </Card>
+      <Card>
+        <h2 className="mb-2 font-semibold">Last 4 digits</h2>
+        <Field label="Aadhaar last 4">
+          <Input inputMode="numeric" maxLength={4} value={savedLast4 || last4} disabled={savedLast4.length === 4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ""))} />
+        </Field>
+        {savedLast4.length !== 4 && (
+          <Btn className="mt-2 w-full" disabled={busy || last4.length !== 4} onClick={() => void saveLast4()}>
+            Save last 4
+          </Btn>
+        )}
+      </Card>
+      <Card>
+        <h2 className="mb-2 font-semibold">Upload both sides</h2>
+        <p className="mb-2 text-sm text-muted">Front {uploaded.has("aadhaarFront") ? "uploaded" : "missing"}. Back {uploaded.has("aadhaarBack") ? "uploaded" : "missing"}.</p>
+        <Select value={kind} onChange={(e) => setKind(e.target.value as "aadhaarFront" | "aadhaarBack")}>
+          <option value="aadhaarFront">Aadhaar front</option>
+          <option value="aadhaarBack">Aadhaar back</option>
+        </Select>
+        <input ref={file} type="file" accept="image/*,image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf" className="hidden" onChange={(e) => setPicked(e.target.files?.[0] ?? null)} />
+        <div className="mt-2 space-y-2">
+          <Btn kind="ghost" className="w-full" disabled={busy} onClick={() => file.current?.click()}>
+            {picked ? `Selected: ${picked.name}` : "Choose photo or PDF"}
+          </Btn>
+          <Btn className="w-full" disabled={busy || !picked} onClick={() => void upload()}>
+            {busy ? "Uploading…" : "Upload"}
+          </Btn>
+        </div>
+      </Card>
+      {ready && <Notice tone="ok">Aadhaar is saved. Ask an Admin to open this employee and tap Activate. Then sign in again.</Notice>}
+      <ErrorBox message={error} />
+      <Btn kind="ghost" className="w-full" onClick={() => void refresh()}>
+        Check again
+      </Btn>
+      <Btn kind="ghost" className="w-full" onClick={() => void logout()}>
+        Sign out
+      </Btn>
+    </div>
+  );
+}
+
 export function Profile() {
   const me = useMe();
   const { logout } = useAuth();

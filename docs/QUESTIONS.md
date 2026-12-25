@@ -93,6 +93,7 @@ Assumptions made while building (each is a one-line change if you decide otherwi
     - 21 Dec 2026 answers so far:
       - Boys Mobiles stays a working store (today’s BM) and is also the parent of new franchise children.
       - Only Boys Mobiles becomes a parent for now. Gym, Gyroz Studio and FitoBowl stay as they are.
+      - 22 Dec 2026: FITO6 is also a parent. A Boys Mobiles franchise is a mobile store under BM. A new gym (Gym 2, Gym 3) is a FITO6 franchise under a top-level FITO6 gym (`F6G1` or `F6G2`). Gyroz Studio and FitoBowl stay as they are. Existing F6G2 is not moved under F6G1 unless asked.
       - Franchise ID is a short 2–6 character code (example BM01). Employee IDs stay `YY + code + NNN` (example `26BM01001`).
       - A parent-brand Admin can see every franchise under that brand. Each franchise Admin still sees their own franchise. Super Admin sees all.
       - Super Admin dashboard groups under the parent brand, with brand totals and each franchise listed under it.
@@ -102,3 +103,4 @@ Assumptions made while building (each is a one-line change if you decide otherwi
       - No royalty, fee, or separate login. Same app as today.
       - 21 Dec 2026: confirmed with “go” and implemented. Boys Mobiles (`BM`) stays a working store and parent. Super Admin adds a franchise with a 2–6 character code. A BM Admin’s scope includes franchise children. Super Admin Overview groups Boys Mobiles with brand totals.
       - 22 Dec 2026: deployed to live API, cron, Firestore rules and hosting. No franchise unit was created on live during deploy.
+36. **Aadhaar on a pending ID** is required by spec 7.3 before an employee can be active. The app previously blocked login until an Admin uploaded Aadhaar and activated the ID, so a new franchise owner never saw verification on their own login. Implemented 22 Dec 2026: a pending person can sign in, change PIN, upload Aadhaar front and back, and save the last 4 digits. Punch, sales and the rest of the app stay blocked until an Admin activates them. Confirm this is OK for franchise owners and all new staff.

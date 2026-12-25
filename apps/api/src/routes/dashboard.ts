@@ -262,7 +262,7 @@ export function registerDashboardRoutes(app: FastifyInstance, ctx: AppContext): 
       const grouped = u.code === "BM" || children.length > 0;
       groups.push({
         parentCode: grouped ? u.code : null,
-        name: grouped ? (u.code === "BM" ? "Boys Mobiles" : u.name) : u.name,
+        name: grouped ? (u.code === "BM" ? "Boys Mobiles" : u.code === "F6G1" || u.code === "F6G2" ? "FITO6" : u.name) : u.name,
         totals: grouped
           ? {
               present: members.reduce((n, r) => n + r.present, 0),
